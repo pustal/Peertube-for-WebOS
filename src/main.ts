@@ -1,0 +1,148 @@
+/**
+ * PeerTube for webOS: entry point.
+ *
+ * Wires the router, sidebar, focus engine and image cache together, routes
+ * remote-control keys, and decides between the setup screen and Home.
+ */
+import './polyfills';
+import { h } from './util/dom';
+import { KEY, directionOf, isBack, isTextField } from './util/keys';
+import {
+  focusFirst, getFocused, initFocus, move, select,
+} from './nav/focus';
+import { Router } from './ui/router';
+import { Sidebar } from './ui/sidebar';
+import { openSection, registerNavigation } from './ui/navigate';
+import { closeTopModal, confirmDialog, hasModal } from './ui/overlay';
+import { initImageCache } from './cache/imageCache';
+import { getSettings } from './settings';
+import { onConnected, resume } from './session';
+import { messageOf } from './api/client';
+
+import { BrowseScreen } from './screens/browse';
+import { ChannelScreen } from './screens/channel';
+import { HomeScreen } from './screens/home';
+import { PlayerScreen } from './screens/player';
+import { SearchScreen } from './screens/search';
+import { SettingsScreen } from './screens/settings';
+import { SetupScreen } from './screens/setup';
+import { VideoScreen } from './screens/video';
+
+const appRoot = document.getElementById('app');
+if (!appRoot) throw new Error('index.html has no #app element');
+
+const sidebar = new Sidebar();
+const content = h('main', { class: 'content nav-zone' });
+appRoot.appendChild(sidebar.el);
+appRoot.appendChild(content);
+initFocus(appRoot);
+onConnected((cfg) => sidebar.setInstanceName(cfg.instance.name));
+
+const router = new Router(content, {
+  onChange(screen) {
+    sidebar.setVisible(!screen.fullscreen);
+    if (screen.section) sidebar.setActive(screen.section);
+  },
+});
+
+/** Shows the instance picker (first run, errors, "Change instance"). */
+function showSetup(error?: string): void {
+  router.reset(new SetupScreen({
+    error,
+    onConnected: () => openSection('home'),
+  }));
+}
+
+registerNavigation(router, {
+  video: (video) => new VideoScreen(video),
+  channel: (channel) => new ChannelScreen(channel),
+  player: (opts) => new PlayerScreen(opts),
+}, {
+  home: () => new HomeScreen(),
+  search: () => new SearchScreen(),
+  videos: () => new BrowseScreen('videos'),
+  live: () => new BrowseScreen('live'),
+  settings: () => new SettingsScreen({ onChangeInstance: () => showSetup() }),
+});
+
+// ---------------------------------------------------------------------------
+// Keys
+// ---------------------------------------------------------------------------
+
+let exitPromptOpen = false;
+
+/** Back at the root of Home asks before closing the app. */
+async function askExit(): Promise<void> {
+  if (exitPromptOpen) return;
+  exitPromptOpen = true;
+  const ok = await confirmDialog({
+    title: 'Close PeerTube?', confirm: 'Close', cancel: 'Stay', safe: true,
+  });
+  exitPromptOpen = false;
+  // webOS closes the app; in a desktop browser this does nothing.
+  if (ok) window.close();
+}
+
+function handleBack(): void {
+  if (closeTopModal()) return;
+  const top = router.top;
+  if (top && top.onBack()) return;
+  if (router.back()) return;
+  // At a section root: other sections go back to Home, Home asks to exit.
+  if (top && top.section && top.section !== 'home') {
+    openSection('home');
+    return;
+  }
+  askExit();
+}
+
+document.addEventListener('keydown', (e: KeyboardEvent) => {
+  const typing = isTextField(document.activeElement);
+  const top = router.top;
+
+  // Screens get first pick (player keys, text fields) unless a modal is open.
+  if (!hasModal() && top && top.onKey(e)) {
+    if (!typing) e.preventDefault();
+    return;
+  }
+  if (isBack(e)) {
+    e.preventDefault();
+    handleBack();
+    return;
+  }
+  if (typing) return; // let the field handle everything else
+
+  const dir = directionOf(e);
+  if (dir) {
+    e.preventDefault();
+    const focused = getFocused();
+    if (!focused || !document.documentElement.contains(focused)) focusFirst();
+    else move(dir);
+    return;
+  }
+  if (e.keyCode === KEY.ENTER) {
+    e.preventDefault();
+    select();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+
+async function start(): Promise<void> {
+  const s = getSettings();
+  await initImageCache(s.cacheBudgetMB * 1024 * 1024);
+  if (!s.instanceUrl) {
+    showSetup();
+    return;
+  }
+  try {
+    await resume();
+    openSection('home');
+  } catch (err: unknown) {
+    showSetup(messageOf(err));
+  }
+}
+
+start();

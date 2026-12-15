@@ -1,0 +1,49 @@
+# Entry for the webOS Homebrew Channel (https://github.com/webosbrew/apps-repo).
+# To submit: fork that repository, copy this file to packages/io.github.pustal.peertube.yml
+# and open a pull request. The manifest it points to is made by `npm run package`
+# (scripts/manifest.mjs) and is uploaded to each GitHub release with the .ipk.
+
+# Display name of the application
+title: PeerTube
+# Publicly accessible HTTPS link to the icon image itself (not a github.com/.../blob/ page)
+iconUri: https://raw.githubusercontent.com/pustal/Peertube-for-WebOS/main/assets/icons/source/icon-512.png
+# The manifest of the latest release
+manifestUrl: https://github.com/pustal/Peertube-for-WebOS/releases/latest/download/io.github.pustal.peertube.manifest.json
+category: multimedia
+# Open source (GPL-3.0-or-later)
+pool: main
+# The app targets the browser engine of webOS 4 (Chromium 53) and newer.
+requirements:
+  webosRelease: '>=4.0'
+# Shown above the description (images from the app's README)
+screenshots:
+  - url: https://raw.githubusercontent.com/pustal/Peertube-for-WebOS/main/docs/screenshots/home.jpg
+    caption: Home
+  - url: https://raw.githubusercontent.com/pustal/Peertube-for-WebOS/main/docs/screenshots/video.jpg
+    caption: Video page
+  - url: https://raw.githubusercontent.com/pustal/Peertube-for-WebOS/main/docs/screenshots/player.jpg
+    caption: Player
+  - url: https://raw.githubusercontent.com/pustal/Peertube-for-WebOS/main/docs/screenshots/channel.jpg
+    caption: Channel
+  - url: https://raw.githubusercontent.com/pustal/Peertube-for-WebOS/main/docs/screenshots/setup.jpg
+    caption: Choosing an instance
+description: |
+  An unofficial client for [PeerTube](https://joinpeertube.org), the
+  federated video platform, made for the TV remote and careful with the TV's
+  small storage. No account needed.
+
+  - Choose any instance, or one of the largest from the public directory
+  - Home rows (continue watching, live, trending, recent, most liked), a
+    Videos and a Live section with sorting, search for videos and channels
+  - Video and channel pages
+  - Player with PeerTube's adaptive HLS stream or a fixed quality, falling
+    back by itself when a stream won't play; subtitles, speed, live streams
+  - Resume and "Continue watching", kept on the TV
+  - Sensitive videos hidden by default
+  - Thumbnails are shrunk and kept in a bounded cache, so the app doesn't
+    fill the TV's storage
+
+  Not affiliated with Framasoft or the PeerTube project.
+# Sponsor information, like .github/FUNDING.yml
+funding:
+  ko_fi: pustal

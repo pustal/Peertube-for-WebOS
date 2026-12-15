@@ -1,0 +1,175 @@
+/**
+ * The parts of the PeerTube REST API (https://docs.joinpeertube.org/api-rest-reference.html)
+ * that this app reads.
+ *
+ * Instances run many PeerTube versions, and fields come and go between them
+ * (e.g. `thumbnails` and caption `fileUrl` are recent; `avatar` was replaced
+ * by `avatars`). Anything that is not present on every supported version is
+ * therefore optional, and the code reading it falls back gracefully.
+ */
+
+/** A `{ id, label }` pair, as used for categories, licences, privacy… */
+export interface Constant<T extends string | number | null = number> {
+  id: T;
+  label: string;
+}
+
+/** One size of an avatar or banner image. */
+export interface ActorImage {
+  /** Path on the instance that answered, e.g. "/lazy-static/avatars/x.png". */
+  path: string;
+  /** Absolute URL (recent versions). */
+  fileUrl?: string;
+  width?: number;
+  height?: number;
+}
+
+/** One size of a video thumbnail (recent versions). */
+export interface Thumbnail {
+  fileUrl: string;
+  width: number;
+  height: number;
+}
+
+/** Account or channel as embedded in a video. */
+export interface ActorSummary {
+  id: number;
+  /** Handle without the host, e.g. "framaconf". */
+  name: string;
+  displayName: string;
+  /** Instance the actor lives on. */
+  host: string;
+  url: string;
+  avatars?: ActorImage[];
+  /** Before PeerTube 4.2: a single image. */
+  avatar?: ActorImage | null;
+}
+
+/** A video in a list (search results, trending…). */
+export interface Video {
+  id: number;
+  uuid: string;
+  shortUUID?: string;
+  name: string;
+  /** Up to ~250 characters of the description, in Markdown. */
+  truncatedDescription?: string | null;
+  /** In lists of older versions: the truncated description; in details: the full text. */
+  description?: string | null;
+  /** Seconds; 0 for a live stream. */
+  duration: number;
+  views: number;
+  /** People watching right now (live streams, recent versions). */
+  viewers?: number;
+  likes: number;
+  dislikes?: number;
+  isLive: boolean;
+  /** True when the video belongs to the instance that answered. */
+  isLocal: boolean;
+  nsfw: boolean;
+  /** Relative to the instance that answered. */
+  thumbnailPath: string;
+  previewPath: string;
+  /** Every thumbnail size (recent versions). */
+  thumbnails?: Thumbnail[];
+  publishedAt: string;
+  originallyPublishedAt?: string | null;
+  category?: Constant<number | null>;
+  language?: Constant<string | null>;
+  /** Processing state; 1 = published (others: transcoding, waiting for live…). */
+  state?: Constant;
+  channel: ActorSummary;
+  account: ActorSummary;
+}
+
+/** One playable file of a video. */
+export interface VideoFile {
+  resolution: Constant;
+  /** Bytes. */
+  size: number;
+  fileUrl: string;
+  fps?: number;
+  /** Separate audio/video streams (recent versions): such files can't play alone. */
+  hasAudio?: boolean;
+  hasVideo?: boolean;
+}
+
+/** An HLS stream of a video. */
+export interface StreamingPlaylist {
+  id: number;
+  /** 1 = HLS. */
+  type: number;
+  /** The HLS master playlist. */
+  playlistUrl: string;
+  /** Fragmented MP4 files, one per resolution, that the playlist points into. */
+  files: VideoFile[];
+}
+
+/** Everything about one video (GET /api/v1/videos/{id}). */
+export interface VideoDetails extends Video {
+  description?: string | null;
+  support?: string | null;
+  tags?: string[];
+  licence?: Constant<number | null>;
+  /** Progressive files ("web videos"); empty when the video is HLS-only. */
+  files?: VideoFile[];
+  streamingPlaylists?: StreamingPlaylist[];
+  downloadEnabled?: boolean;
+}
+
+/** A subtitle track (GET /api/v1/videos/{id}/captions). */
+export interface VideoCaption {
+  language: Constant<string>;
+  /** Relative to the instance that answered. */
+  captionPath: string;
+  /** Absolute URL (recent versions). */
+  fileUrl?: string;
+  /** Made by PeerTube's speech recognition. */
+  automaticallyGenerated?: boolean;
+}
+
+/** A channel (GET /api/v1/video-channels/{handle}, or in search results). */
+export interface VideoChannel extends ActorSummary {
+  description?: string | null;
+  support?: string | null;
+  followersCount: number;
+  banners?: ActorImage[];
+  ownerAccount?: ActorSummary;
+  /** Video count (search results of recent versions). */
+  videosCount?: number;
+}
+
+/** A page of results. */
+export interface ResultList<T> {
+  total: number;
+  data: T[];
+}
+
+/** The instance's public configuration (GET /api/v1/config), the parts used. */
+export interface ServerConfig {
+  serverVersion: string;
+  instance: {
+    name: string;
+    shortDescription?: string;
+    /** What the instance does with sensitive videos for visitors. */
+    defaultNSFWPolicy?: 'do_not_list' | 'blur' | 'display';
+  };
+  search?: {
+    remoteUri?: { users: boolean; anonymous: boolean };
+  };
+  live?: {
+    enabled: boolean;
+  };
+}
+
+/** An instance in the public directory (instances.joinpeertube.org). */
+export interface DirectoryInstance {
+  host: string;
+  name: string;
+  shortDescription?: string;
+  version?: string;
+  totalUsers?: number;
+  totalVideos?: number;
+  totalLocalVideos?: number;
+  isNSFW?: boolean;
+  languages?: string[];
+}

@@ -1,0 +1,107 @@
+/**
+ * Channel page: banner, avatar, name, followers and description, then the
+ * channel's videos in a grid with a sort toolbar.
+ */
+import { Screen } from '../ui/router';
+import { h, icon } from '../util/dom';
+import { Grid } from '../ui/grid';
+import { actorName, lazyImage, videoCard } from '../ui/cards';
+import { focusFirst } from '../nav/focus';
+import { bindImage } from '../cache/imageCache';
+import {
+  SORT_LABELS, channelHandle, channelVideos, getChannel, type VideoSort,
+} from '../api/peertube';
+import { avatarUrl, bannerUrl } from '../api/media';
+import type { ActorSummary, Video, VideoChannel } from '../api/types';
+import { countLabel, markdownToText, shortCount } from '../util/format';
+
+const SORTS: VideoSort[] = ['-publishedAt', '-views', '-likes'];
+
+export class ChannelScreen extends Screen {
+  private readonly handle: string;
+  private sort: VideoSort = '-publishedAt';
+  private readonly grid: Grid<Video>;
+  private readonly header: HTMLElement;
+  private readonly backdrop: HTMLImageElement;
+  private readonly countEl: HTMLElement;
+  private readonly sortButtons = new Map<VideoSort, HTMLElement>();
+
+  /** @param channel  at least the channel's name and host */
+  constructor(channel: ActorSummary) {
+    super();
+    this.handle = channelHandle(channel);
+    this.el.classList.add('screen-channel');
+    this.backdrop = h('img', { class: 'detail-backdrop-img', alt: '' });
+    this.header = h('div', { class: 'entity-header' });
+    this.countEl = h('span', { class: 'page-count' });
+    this.renderHeader(channel);
+
+    for (const sort of SORTS) {
+      this.sortButtons.set(sort, h('div', {
+        class: 'button ghost toggle focusable' + (sort === this.sort ? ' on' : ''),
+        onSelect: () => this.setSort(sort),
+      }, SORT_LABELS[sort]));
+    }
+    this.grid = new Grid<Video>({
+      kind: 'video',
+      render: (v) => videoCard(v),
+      fetchPage: (start, count) => channelVideos(this.handle, this.sort, { start, count }),
+      emptyText: 'This channel has no videos yet.',
+      onCount: (n) => {
+        this.countEl.textContent = n ? `${shortCount(n)} ${n === 1 ? 'video' : 'videos'}` : '';
+      },
+    });
+
+    this.el.appendChild(h('div', { class: 'detail-backdrop channel-backdrop' }, this.backdrop));
+    this.el.appendChild(this.header);
+    this.el.appendChild(h('div', { class: 'toolbar nav-group', 'data-no-memory': true }, [
+      Array.from(this.sortButtons.values()),
+      this.countEl,
+    ]));
+    this.el.appendChild(this.grid.el);
+  }
+
+  override async mount(): Promise<void> {
+    try {
+      const full = await getChannel(this.handle);
+      if (this.destroyed) return;
+      this.renderHeader(full);
+    } catch (err: unknown) {
+      // The videos still load; the header keeps what the card knew.
+      console.warn('channel details failed', err);
+    }
+  }
+
+  /** Avatar, name and facts (more of them once the full channel is loaded). */
+  private renderHeader(c: ActorSummary | VideoChannel): void {
+    const full = 'followersCount' in c ? c : null;
+    const avatar = avatarUrl(c, 300);
+    const facts = [
+      c.host,
+      full ? countLabel(full.followersCount, 'follower') : null,
+      full && full.ownerAccount ? `by ${actorName(full.ownerAccount)}` : null,
+    ].filter((s): s is string => !!s);
+    this.header.innerHTML = '';
+    this.header.appendChild(h('div', { class: 'entity-art avatar-large' }, avatar
+      ? lazyImage(avatar, 300)
+      : icon('person')));
+    this.header.appendChild(h('div', { class: 'entity-copy' }, [
+      h('h1', { class: 'detail-title' }, actorName(c)),
+      h('div', { class: 'detail-facts' }, facts.map((f) => h('span', null, f))),
+      full && full.description ? h('p', { class: 'detail-text' }, markdownToText(full.description)) : null,
+    ]));
+    const banner = full ? bannerUrl(full, 1280) : null;
+    if (banner) bindImage(this.backdrop, banner, { width: 1280, quality: 0.8, persist: false, eager: true });
+  }
+
+  /** Changes the sort order and reloads the grid. */
+  private setSort(sort: VideoSort): void {
+    this.sort = sort;
+    this.sortButtons.forEach((b, s) => b.classList.toggle('on', s === sort));
+    this.grid.reset();
+  }
+
+  override focusDefault(): void {
+    if (!focusFirst(this.grid.el)) focusFirst(this.el);
+  }
+}

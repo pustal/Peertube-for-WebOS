@@ -1,0 +1,18 @@
+{
+  "id": "io.github.pustal.peertube",
+  "version": "0.1.0",
+  "vendor": "PeerTube for webOS",
+  "type": "web",
+  "main": "index.html",
+  "title": "PeerTube",
+  "icon": "icons/icon.png",
+  "largeIcon": "icons/largeIcon.png",
+  "splashBackground": "icons/splash.png",
+  "bgColor": "#16120f",
+  "iconColor": "#16120f",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "uiRevision": 2,
+  "requiredACG": []
+}

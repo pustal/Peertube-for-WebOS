@@ -1,0 +1,49 @@
+/**
+ * Indirection between screens: any screen can open "the screen for this
+ * video" without importing every other screen (which would create import
+ * cycles). main.ts registers the factories at startup.
+ */
+import type { ActorSummary, Video } from '../api/types';
+import type { Router, Screen } from './router';
+
+/** Sidebar sections. */
+export type SectionId = 'home' | 'search' | 'videos' | 'live' | 'settings';
+
+/** What each kind of detail screen is opened with. */
+export interface Routes {
+  /** The video page. */
+  video: Video;
+  /** A channel page. */
+  channel: ActorSummary;
+  /** The player, starting at `start` seconds. */
+  player: { video: Video; start: number };
+}
+
+/** Builds the screen for each route. */
+export type RouteFactories = { [K in keyof Routes]: (arg: Routes[K]) => Screen };
+/** Builds the root screen of each section. */
+export type SectionFactories = Record<SectionId, () => Screen>;
+
+let router: Router | null = null;
+let routes: RouteFactories | null = null;
+let sections: SectionFactories | null = null;
+
+/** Registers the router and the screen factories. */
+export function registerNavigation(r: Router, routeFactories: RouteFactories, sectionFactories: SectionFactories): void {
+  router = r;
+  routes = routeFactories;
+  sections = sectionFactories;
+}
+
+/** Opens a detail screen on top of the current one. */
+export function openItem<K extends keyof Routes>(kind: K, arg: Routes[K]): void {
+  if (!routes || !router) return;
+  const make = routes[kind] as (a: Routes[K]) => Screen;
+  router.push(make(arg));
+}
+
+/** Opens a top-level section (sidebar), resetting the stack. */
+export function openSection(id: SectionId): void {
+  if (!sections || !router) return;
+  router.reset(sections[id]());
+}

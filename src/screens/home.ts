@@ -1,0 +1,185 @@
+/**
+ * Home: a "marquee" at the top that describes the highlighted card, and
+ * rows of videos below it.
+ */
+import { Screen } from '../ui/router';
+import { clear, h } from '../util/dom';
+import { createRow, type Row } from '../ui/row';
+import {
+  actorName, cardItem, isOnAir, videoCard,
+} from '../ui/cards';
+import {
+  ensureVisible, focusFirst, getFocused, userActions,
+} from '../nav/focus';
+import { bindImage } from '../cache/imageCache';
+import { listVideos, type ListOptions } from '../api/peertube';
+import { thumbnailUrl } from '../api/media';
+import type { Video } from '../api/types';
+import { continueWatching } from '../history';
+import { getServerConfig } from '../session';
+import {
+  countLabel, formatDuration, markdownToText, timeAgo,
+} from '../util/format';
+
+/** Videos per row. */
+const ROW_SIZE = 20;
+/** Marquee updates wait this long, so holding an arrow key doesn't load every backdrop. */
+const MARQUEE_DELAY_MS = 180;
+
+export class HomeScreen extends Screen {
+  private readonly marquee: HTMLElement;
+  private readonly marqueeImg: HTMLImageElement;
+  private readonly marqueeTitle: HTMLElement;
+  private readonly marqueeMeta: HTMLElement;
+  private readonly marqueeText: HTMLElement;
+  private readonly rows: HTMLElement;
+  private marqueeTimer = 0;
+  /** Holds the "Continue watching" row, rebuilt when coming back to Home. */
+  private readonly resumeHolder: HTMLElement;
+  /** The resume list the row was last built from (uuid:position pairs). */
+  private resumeKey = '';
+
+  constructor() {
+    super();
+    this.section = 'home';
+    this.el.classList.add('screen-home');
+    // Rows align below the marquee (marquee height = 46% of the screen).
+    this.el.setAttribute('data-scroll-top', '0.5');
+
+    this.marqueeImg = h('img', { class: 'marquee-img', alt: '' });
+    this.marqueeTitle = h('h1', { class: 'marquee-title' });
+    this.marqueeMeta = h('div', { class: 'marquee-meta' });
+    this.marqueeText = h('p', { class: 'marquee-text' });
+    this.marquee = h('div', { class: 'marquee' }, [
+      h('div', { class: 'marquee-art' }, this.marqueeImg),
+      h('div', { class: 'marquee-copy' }, [this.marqueeTitle, this.marqueeMeta, this.marqueeText]),
+    ]);
+    this.rows = h('div', { class: 'home-rows' });
+    this.resumeHolder = h('div', { class: 'row-holder' });
+    this.el.appendChild(this.marquee);
+    this.el.appendChild(this.rows);
+  }
+
+  override mount(): void {
+    const onFocusItem = (card: HTMLElement): void => this.showInMarquee(card);
+    const videoRow = (title: string, opts: Omit<ListOptions, 'start' | 'count'>, filter?: (v: Video) => boolean): Row => createRow<Video>({
+      title,
+      kind: 'video',
+      render: (v) => videoCard(v),
+      onFocusItem,
+      load: () => listVideos(Object.assign({ start: 0, count: ROW_SIZE }, opts))
+        .then((r) => (filter ? r.data.filter(filter) : r.data)),
+    });
+
+    const cfg = getServerConfig();
+    const instanceName = cfg ? cfg.instance.name : 'this instance';
+    const rows: Row[] = [
+      { el: this.resumeHolder, ready: Promise.resolve(this.renderResumeRow()) },
+      videoRow('Live now', { sort: '-publishedAt', live: true }, isOnAir),
+      videoRow('Trending', { sort: '-trending' }),
+      videoRow('Recently added', { sort: '-publishedAt' }),
+      videoRow(`From ${instanceName}`, { sort: '-publishedAt', scope: 'local' }),
+      videoRow('Most liked', { sort: '-likes' }),
+    ];
+    for (const r of rows) this.rows.appendChild(r.el);
+
+    // Highlight the first row (in screen order) that has content, unless
+    // the user already moved somewhere (e.g. into the sidebar) meanwhile.
+    const actionsBefore = userActions();
+    (async () => {
+      for (const r of rows) {
+        const n = await r.ready; // eslint-disable-line no-await-in-loop
+        if (!n) continue;
+        if (this.isTop() && userActions() === actionsBefore) focusFirst(r.el);
+        break;
+      }
+    })();
+    Promise.all(rows.map((r) => r.ready)).then((counts) => {
+      if (this.destroyed || !counts.every((n) => !n)) return;
+      this.rows.appendChild(h('div', { class: 'grid-empty' }, `${instanceName} has no public videos yet. Try another instance in Settings.`));
+    });
+  }
+
+  override focusDefault(): void {
+    focusFirst(this.rows);
+  }
+
+  /**
+   * (Re)builds "Continue watching" from the watch history, when it changed.
+   * @returns the number of videos in it
+   */
+  private renderResumeRow(): number {
+    const entries = continueWatching();
+    const key = entries.map((e) => `${e.uuid}:${e.position}`).join(',');
+    if (key === this.resumeKey && this.resumeHolder.firstChild) return entries.length;
+    this.resumeKey = key;
+    const focused = getFocused();
+    const hadFocus = !!focused && this.resumeHolder.contains(focused);
+    clear(this.resumeHolder);
+    const row = createRow<Video>({
+      title: 'Continue watching',
+      kind: 'video',
+      render: (v) => videoCard(v),
+      onFocusItem: (card) => this.showInMarquee(card),
+      items: entries.map((e) => e.video),
+    });
+    this.resumeHolder.appendChild(row.el);
+    // The highlighted card was replaced: highlight the new row (or the next one).
+    if (hadFocus) {
+      if (!focusFirst(this.resumeHolder)) focusFirst(this.rows);
+    } else if (focused && this.rows.contains(focused) && this.isTop()) {
+      // A row appeared above the highlight: scroll it back into place.
+      ensureVisible(focused);
+    }
+    return entries.length;
+  }
+
+  /** Back from a video: the resume points may have changed. */
+  override onShow(): void {
+    this.renderResumeRow();
+  }
+
+  /** Updates the marquee for the highlighted card, after a short pause. */
+  private showInMarquee(card: HTMLElement): void {
+    window.clearTimeout(this.marqueeTimer);
+    this.marqueeTimer = window.setTimeout(() => this.renderMarquee(card), MARQUEE_DELAY_MS);
+  }
+
+  private renderMarquee(card: HTMLElement): void {
+    const item = cardItem(card);
+    if (!item || this.destroyed) return;
+    let title: string;
+    let meta: Array<string | null>;
+    let text: string;
+    let image: string | null;
+    if (item.kind === 'video') {
+      const v = item.video;
+      title = v.name;
+      meta = [
+        actorName(v.channel),
+        v.isLive ? 'Live' : formatDuration(v.duration),
+        v.isLive ? null : countLabel(v.views, 'view'),
+        timeAgo(v.publishedAt),
+      ];
+      text = markdownToText(v.truncatedDescription || v.description);
+      // Backdrops are big; keep them in RAM only so they never use storage.
+      image = thumbnailUrl(v, 960);
+    } else {
+      title = actorName(item.channel);
+      meta = [item.channel.host, countLabel(item.channel.followersCount, 'follower')];
+      text = markdownToText(item.channel.description);
+      image = null;
+    }
+    this.marqueeTitle.textContent = title;
+    clear(this.marqueeMeta);
+    for (const m of meta) if (m) this.marqueeMeta.appendChild(h('span', null, m));
+    this.marqueeText.textContent = text;
+    this.marqueeImg.classList.remove('loaded');
+    bindImage(this.marqueeImg, image, { width: 960, quality: 0.8, persist: false, eager: true });
+  }
+
+  override onHide(): void {
+    window.clearTimeout(this.marqueeTimer);
+  }
+}
+

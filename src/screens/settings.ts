@@ -1,0 +1,209 @@
+/**
+ * Settings: the instance, content, playback, storage (image cache and watch
+ * history) and About (with links to the project and to Ko-fi).
+ */
+import { Screen } from '../ui/router';
+import { h } from '../util/dom';
+import {
+  chooseOption, confirmDialog, toast, type Option,
+} from '../ui/overlay';
+import { showLink } from '../ui/linkDialog';
+import {
+  CACHE_BUDGETS_MB, QUALITY_CHOICES, getSettings, updateSettings, type Settings,
+} from '../settings';
+import { cacheStats, clearImageCache, setCacheBudget } from '../cache/imageCache';
+import { clearHistory, historySize } from '../history';
+import { getServerConfig } from '../session';
+import { instanceUrl } from '../api/peertube';
+import { formatBytes } from '../util/format';
+
+/** The project's home page. */
+export const PROJECT_URL = 'https://github.com/pustal/Peertube-for-WebOS';
+/** Where to support the project. */
+export const KOFI_URL = 'https://ko-fi.com/pustal';
+
+/** Subtitle languages offered (PeerTube uses these codes). */
+const SUBTITLE_LANGUAGES: ReadonlyArray<Option<string>> = [
+  { label: 'Off', value: '' },
+  { label: 'English', value: 'en' },
+  { label: 'French', value: 'fr' },
+  { label: 'German', value: 'de' },
+  { label: 'Spanish', value: 'es' },
+  { label: 'Italian', value: 'it' },
+  { label: 'Portuguese', value: 'pt' },
+  { label: 'Dutch', value: 'nl' },
+  { label: 'Polish', value: 'pl' },
+  { label: 'Swedish', value: 'sv' },
+  { label: 'Russian', value: 'ru' },
+  { label: 'Japanese', value: 'ja' },
+  { label: 'Chinese', value: 'zh' },
+];
+
+/** Keys of settings whose values can be offered in a choice menu. */
+type ChoiceKey = { [K in keyof Settings]: Settings[K] extends string | number | boolean ? K : never }[keyof Settings];
+
+export class SettingsScreen extends Screen {
+  private readonly opts: { onChangeInstance: () => void };
+  private usageText: HTMLElement | null = null;
+  private usageBar: HTMLElement | null = null;
+  private historyValue: HTMLElement | null = null;
+
+  /** @param opts.onChangeInstance  goes back to the setup screen */
+  constructor(opts: { onChangeInstance: () => void }) {
+    super();
+    this.section = 'settings';
+    this.opts = opts;
+    this.el.classList.add('screen-settings');
+    this.render();
+  }
+
+  override onShow(): void {
+    this.refreshUsage();
+  }
+
+  /**
+   * One settings line.
+   * @param value     returns the text on the right (re-read on refresh)
+   * @param onSelect  what OK does; gets the value element to update
+   * @param note      grey text under the label
+   */
+  private line(label: string, value: () => string, onSelect: (valueEl: HTMLElement) => void, note?: string): HTMLElement {
+    const valueEl = h('span', { class: 'setting-value' }, value());
+    return h('div', { class: 'setting focusable', onSelect: () => onSelect(valueEl) }, [
+      h('div', { class: 'setting-text' }, [
+        h('span', { class: 'setting-label' }, label),
+        note ? h('span', { class: 'setting-note' }, note) : null,
+      ]),
+      valueEl,
+    ]);
+  }
+
+  /** A line that opens a choice menu and saves the result. */
+  private choice<K extends ChoiceKey>(label: string, key: K, options: ReadonlyArray<Option<Settings[K]>>, note?: string, after?: (v: Settings[K]) => void): HTMLElement {
+    const labelOf = (v: Settings[K]): string => {
+      const o = options.filter((x) => x.value === v)[0];
+      return o ? o.label : String(v);
+    };
+    return this.line(label, () => labelOf(getSettings()[key]), async (valueEl) => {
+      const v = await chooseOption<Settings[K]>({ title: label, options, selected: getSettings()[key] });
+      if (v === undefined) return;
+      const patch: Partial<Settings> = {};
+      patch[key] = v;
+      updateSettings(patch);
+      valueEl.textContent = labelOf(v);
+      if (after) after(v);
+    }, note);
+  }
+
+  private render(): void {
+    const cfg = getServerConfig();
+    this.usageText = h('span', { class: 'usage-text' });
+    this.usageBar = h('div', { class: 'usage-fill' });
+    const onOff: ReadonlyArray<Option<boolean>> = [{ label: 'On', value: true }, { label: 'Off', value: false }];
+
+    const history = this.line('Clear watch history', () => countText(historySize()), async (valueEl) => {
+      const ok = await confirmDialog({
+        title: 'Clear watch history?',
+        message: 'Resume points and “Continue watching” are removed from this TV.',
+        confirm: 'Clear',
+        safe: true,
+      });
+      if (!ok) return;
+      clearHistory();
+      valueEl.textContent = countText(0);
+      toast('Watch history cleared');
+    });
+    this.historyValue = history.querySelector<HTMLElement>('.setting-value');
+
+    this.el.appendChild(h('h1', { class: 'page-title' }, 'Settings'));
+    this.el.appendChild(h('div', { class: 'settings-columns' }, [
+      h('div', { class: 'settings-col nav-group nav-zone' }, [
+        h('h2', { class: 'settings-heading' }, 'Instance'),
+        h('div', { class: 'server-card' }, [
+          h('div', { class: 'server-url' }, cfg ? cfg.instance.name : instanceUrl()),
+          h('div', { class: 'server-meta' }, [
+            h('span', null, instanceUrl().replace(/^https?:\/\//, '')),
+            cfg ? h('span', null, `PeerTube ${cfg.serverVersion}`) : null,
+          ]),
+        ]),
+        this.line('Change instance', () => '', async () => {
+          const ok = await confirmDialog({
+            title: 'Change instance?',
+            message: 'You will go back to the instance list. Settings and watch history are kept.',
+            confirm: 'Change instance',
+            safe: true,
+          });
+          if (ok) this.opts.onChangeInstance();
+        }),
+
+        h('h2', { class: 'settings-heading' }, 'Content'),
+        this.choice('Sensitive videos', 'nsfw', [
+          { label: 'Hide', value: 'hide', hint: 'Recommended' },
+          { label: 'Show', value: 'show' },
+        ], 'Videos their uploaders marked as sensitive (violence, nudity…). Applies to lists loaded from now on.'),
+
+        h('h2', { class: 'settings-heading' }, 'Playback'),
+        this.choice('Quality', 'quality', QUALITY_CHOICES,
+          'Automatic adapts to the connection when the TV plays HLS; otherwise up to 1080p. If a stream won’t play, the player tries the next one.'),
+        this.choice('Subtitles', 'subtitleLanguage', SUBTITLE_LANGUAGES,
+          'Turned on by themselves when a video has them in this language.'),
+        this.choice('Skip back', 'skipBack', [5, 10, 15, 30].map((n) => ({ label: `${n} seconds`, value: n }))),
+        this.choice('Skip forward', 'skipForward', [10, 15, 30, 60].map((n) => ({ label: `${n} seconds`, value: n }))),
+        this.choice('Remember where I stopped', 'rememberProgress', onOff,
+          'Kept on this TV only, for Resume and “Continue watching”.'),
+      ]),
+      h('div', { class: 'settings-col nav-group nav-zone' }, [
+        h('h2', { class: 'settings-heading' }, 'Storage'),
+        h('div', { class: 'usage' }, [h('div', { class: 'usage-track' }, this.usageBar), this.usageText]),
+        this.choice('Image cache limit', 'cacheBudgetMB', CACHE_BUDGETS_MB.map((mb) => ({
+          value: mb,
+          label: mb === 0 ? "Don't store (RAM only)" : `${mb} MB`,
+          hint: mb === 50 ? 'Recommended' : null,
+        })), 'Thumbnails are shrunk before saving. The oldest are removed when the limit is reached.',
+        (mb) => {
+          setCacheBudget(mb * 1024 * 1024).then(() => this.refreshUsage());
+        }),
+        this.line('Clear image cache', () => '', async () => {
+          await clearImageCache();
+          this.refreshUsage();
+          toast('Image cache cleared');
+        }),
+        history,
+
+        h('h2', { class: 'settings-heading' }, 'About'),
+        h('p', { class: 'about-text' }, `PeerTube for webOS ${__APP_VERSION__}. An unofficial client for PeerTube, not affiliated with Framasoft or the PeerTube project.`),
+        // Links open a QR code (and, on the TV, the browser): see ui/linkDialog.ts.
+        this.line('Source code on GitHub', () => PROJECT_URL.replace(/^https:\/\//, ''), () => showLink({
+          title: 'PeerTube for webOS on GitHub',
+          text: 'Source code, releases and issues.',
+          url: PROJECT_URL,
+        })),
+        this.line('Please consider buying me a Ko-fi', () => KOFI_URL.replace(/^https:\/\//, ''), () => showLink({
+          title: 'Buy me a Ko-fi',
+          text: 'If you enjoy this app, a Ko-fi helps keep it going. Thank you!',
+          url: KOFI_URL,
+        })),
+      ]),
+    ]));
+    this.refreshUsage();
+  }
+
+  /** Updates the image cache usage bar and the history count. */
+  private refreshUsage(): void {
+    if (this.historyValue) this.historyValue.textContent = countText(historySize());
+    if (!this.usageText || !this.usageBar) return;
+    const st = cacheStats();
+    const pct = st.budgetBytes ? Math.min(100, (st.storedBytes / st.budgetBytes) * 100) : 0;
+    this.usageBar.style.width = `${pct}%`;
+    this.usageText.textContent = st.budgetBytes
+      ? `Images: ${formatBytes(st.storedBytes)} of ${formatBytes(st.budgetBytes)} used`
+      : `Not storing images. ${formatBytes(st.memoryBytes)} in memory.`;
+    if (!st.persistent && st.budgetBytes) this.usageText.textContent += ' (storage unavailable, using memory)';
+  }
+}
+
+/** "No videos" / "1 video" / "12 videos". */
+function countText(n: number): string {
+  if (!n) return 'Empty';
+  return n === 1 ? '1 video' : `${n} videos`;
+}

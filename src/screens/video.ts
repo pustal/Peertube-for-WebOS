@@ -1,0 +1,172 @@
+/**
+ * Video page: backdrop, title and facts, Play / Resume, the channel, the
+ * description, and more videos from the same channel.
+ */
+import { Screen } from '../ui/router';
+import { clear, h, icon } from '../util/dom';
+import { createRow } from '../ui/row';
+import { actorName, channelChip, isOnAir, videoCard } from '../ui/cards';
+import { openItem } from '../ui/navigate';
+import { openModal } from '../ui/overlay';
+import { focusFirst } from '../nav/focus';
+import { bindImage } from '../cache/imageCache';
+import { channelHandle, channelVideos, getVideo } from '../api/peertube';
+import { thumbnailUrl } from '../api/media';
+import { messageOf } from '../api/client';
+import type { Video, VideoDetails } from '../api/types';
+import { resumePosition } from '../history';
+import {
+  countLabel, formatDate, formatDuration, markdownToText,
+} from '../util/format';
+
+/** Descriptions longer than this (characters) get a "Full description" button. */
+const LONG_DESCRIPTION = 420;
+
+export class VideoScreen extends Screen {
+  private readonly preview: Video;
+  private details: VideoDetails | null = null;
+  private readonly backdrop: HTMLImageElement;
+  private readonly body: HTMLElement;
+  private actions: HTMLElement;
+
+  /** @param video  at least what a card knows; shown while the rest loads */
+  constructor(video: Video) {
+    super();
+    this.preview = video;
+    this.el.classList.add('screen-detail', 'screen-video');
+    this.el.setAttribute('data-scroll-top', '0.1');
+    this.backdrop = h('img', { class: 'detail-backdrop-img', alt: '' });
+    this.body = h('div', { class: 'detail-body' });
+    this.actions = h('div', { class: 'detail-actions nav-group' });
+    this.el.appendChild(h('div', { class: 'detail-backdrop' }, this.backdrop));
+    this.el.appendChild(this.body);
+    this.renderHeader(video, true);
+  }
+
+  override async mount(): Promise<void> {
+    try {
+      this.details = await getVideo(this.preview.uuid);
+      if (this.destroyed) return;
+      this.render(this.details);
+    } catch (err: unknown) {
+      if (this.destroyed) return;
+      clear(this.actions);
+      this.body.appendChild(h('div', { class: 'grid-empty' }, `Couldn't load the video: ${messageOf(err)}`));
+    }
+  }
+
+  /** Coming back from the player: the resume point has changed. */
+  override onShow(): void {
+    if (this.details) this.updateActions(this.details);
+  }
+
+  /** Title block and backdrop; `partial` = only card data is known so far. */
+  private renderHeader(v: Video, partial: boolean): void {
+    const facts = [
+      actorName(v.channel),
+      v.isLive ? (isOnAir(v) ? 'Live now' : 'Live stream (offline)') : formatDuration(v.duration),
+      v.isLive ? null : countLabel(v.views, 'view'),
+      formatDate(v.originallyPublishedAt || v.publishedAt),
+      v.likes ? countLabel(v.likes, 'like') : null,
+    ].filter((s): s is string => !!s);
+
+    clear(this.body);
+    this.body.appendChild(h('div', { class: 'detail-head' }, [
+      h('h1', { class: 'detail-title' }, v.name),
+      h('div', { class: 'detail-facts' }, facts.map((f) => h('span', null, f))),
+    ]));
+    this.actions = h('div', { class: 'detail-actions nav-group' });
+    this.body.appendChild(this.actions);
+    if (partial) this.actions.appendChild(h('div', { class: 'button focusable disabled' }, [icon('play'), 'Loading…']));
+    // Backdrops are big; keep them in RAM only so they never use storage.
+    bindImage(this.backdrop, thumbnailUrl(v, 1280), {
+      width: 1280, quality: 0.8, persist: false, eager: true,
+    });
+  }
+
+  private render(v: VideoDetails): void {
+    this.renderHeader(v, false);
+    this.updateActions(v);
+
+    const description = markdownToText(v.description || v.truncatedDescription);
+    if (description) {
+      this.body.appendChild(h('p', { class: 'detail-text' }, description));
+      if (description.length > LONG_DESCRIPTION) {
+        this.actions.appendChild(h('div', {
+          class: 'button ghost focusable extra', onSelect: () => showText(v.name, description),
+        }, [icon('info'), 'Full description']));
+      }
+    }
+
+    const info = [
+      v.category && v.category.id !== null ? v.category.label : null,
+      v.language && v.language.id ? v.language.label : null,
+      v.licence && v.licence.id !== null ? v.licence.label : null,
+      v.nsfw ? 'Sensitive content' : null,
+      v.tags && v.tags.length ? v.tags.map((t) => `#${t}`).join(' ') : null,
+    ].filter((s): s is string => !!s);
+    if (info.length) this.body.appendChild(h('div', { class: 'detail-tech' }, info.map((t) => h('span', null, t))));
+
+    this.body.appendChild(h('section', { class: 'chip-section', 'data-scroll': 'align' }, [
+      h('h2', { class: 'row-title' }, 'Channel'),
+      h('div', { class: 'chip-list nav-group' }, [channelChip(v.channel)]),
+    ]));
+
+    const handle = channelHandle(v.channel);
+    const more = createRow<Video>({
+      title: `More from ${actorName(v.channel)}`,
+      kind: 'video',
+      render: (x) => videoCard(x),
+      load: () => channelVideos(handle, '-publishedAt', { start: 0, count: 20 })
+        .then((r) => r.data.filter((x) => x.uuid !== v.uuid)),
+    });
+    this.body.appendChild(more.el);
+    if (this.isTop()) this.focusDefault();
+  }
+
+  /** (Re)builds Play / Resume from the saved position. */
+  private updateActions(v: VideoDetails): void {
+    // Keep extra buttons (Full description) after Play.
+    const extras = Array.from(this.actions.querySelectorAll<HTMLElement>('.extra'));
+    clear(this.actions);
+    const playable = (v.streamingPlaylists && v.streamingPlaylists.length) || (v.files && v.files.length);
+    if (!playable) {
+      this.actions.appendChild(h('div', { class: 'detail-note' }, v.isLive
+        ? 'This live stream is not on air right now.'
+        : 'This video is not ready to play yet (the instance may still be processing it).'));
+      return;
+    }
+    const resume = v.isLive ? 0 : resumePosition(v.uuid);
+    if (resume) {
+      this.actions.appendChild(h('div', {
+        class: 'button primary focusable',
+        'data-autofocus': true,
+        onSelect: () => openItem('player', { video: v, start: resume }),
+      }, [icon('play'), `Resume from ${formatDuration(resume)}`]));
+    }
+    this.actions.appendChild(h('div', {
+      class: 'button' + (resume ? ' ghost' : ' primary') + ' focusable',
+      'data-autofocus': resume ? null : true,
+      onSelect: () => openItem('player', { video: v, start: 0 }),
+    }, [icon(resume ? 'restart' : 'play'), resume ? 'Play from start' : (v.isLive ? 'Watch live' : 'Play')]));
+    for (const e of extras) this.actions.appendChild(e);
+    if (this.isTop()) focusFirst(this.actions);
+  }
+
+  override focusDefault(): void {
+    if (!focusFirst(this.actions)) focusFirst(this.el);
+  }
+}
+
+/**
+ * Shows a long text in a dialog. Each paragraph is a stop for the
+ * highlight, so Up/Down scroll through it with the remote.
+ */
+function showText(title: string, text: string): void {
+  const paragraphs = text.split(/\n{2,}/).map((p) => h('p', { class: 'long-text-par focusable' }, p));
+  const close = openModal(h('div', { class: 'dialog-panel long-text' }, [
+    h('h2', { class: 'dialog-title' }, title),
+    h('div', { class: 'long-text-body scroll-y' }, paragraphs),
+    h('div', { class: 'dialog-actions' }, h('div', { class: 'button ghost focusable', onSelect: () => close() }, 'Close')),
+  ]));
+}
