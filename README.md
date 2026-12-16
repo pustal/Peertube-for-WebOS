@@ -10,7 +10,7 @@ It was inspired by the Android clients [PeerIcheTV](https://github.com/alex-rek/
 
 If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 
-> **Status: 0.5.** Everything planned so far is in; see [Ideas](#ideas) for what could come next.
+> **Version 1.0.** See [Ideas](#ideas) for what could come next.
 
 ## Screenshots
 
@@ -82,7 +82,7 @@ and install **PeerTube** from the list.
 Download the `.ipk` from the [releases](https://github.com/pustal/Peertube-for-WebOS/releases) and install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or with the CLI:
 
 ```sh
-npx ares-install -d tv io.github.pustal.peertube_0.5.0_all.ipk
+npx ares-install -d tv io.github.pustal.peertube_1.0.0_all.ipk
 ```
 
 The app needs webOS 4 (2018) or newer.
