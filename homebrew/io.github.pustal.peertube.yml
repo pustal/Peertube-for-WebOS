@@ -38,10 +38,10 @@ description: |
   - Search on the instance or on all of PeerTube (Sepia Search)
   - Follow channels from any instance, without an account: their new
     videos in one feed
-  - Video and channel pages
-  - Player with PeerTube's adaptive HLS stream or a fixed quality, falling
-    back by itself when a stream won't play; seek previews, subtitles,
-    speed, live streams
+  - Video, channel and playlist pages, with Play all and Shuffle
+  - Player with PeerTube's adaptive HLS stream (hls.js: quick to jump into
+    long videos and to resume) or a fixed quality, falling back by itself
+    when a stream won't play; seek previews, subtitles, speed, live streams
   - Resume and "Continue watching", kept on the TV
   - Sensitive videos hidden by default
   - Thumbnails are shrunk and kept in a bounded cache, so the app doesn't

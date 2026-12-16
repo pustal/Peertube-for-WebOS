@@ -1554,3 +1554,67 @@ body.no-sidebar .content {
 .screen-following .row-title {
   margin-top: 0.5rem;
 }
+
+/* Playlists. */
+.row-track .card-playlist { width: 21rem; }
+.grid-playlist .card { width: calc(25% - 1.5rem); }
+.playlist-count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 32%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(18, 13, 10, 0.78);
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+.playlist-count .icon {
+  width: 2rem;
+  height: 2rem;
+  margin-bottom: 0.3rem;
+}
+.playlist-art {
+  width: 28rem;
+  height: 15.75rem;
+}
+.playlist-art .icon {
+  display: block;
+  width: 5rem;
+  height: 5rem;
+  margin: 5.4rem auto;
+  color: var(--muted);
+}
+.playlist-art .thumb-img {
+  object-position: 50% 50%;
+}
+.detail-kicker {
+  margin-bottom: 0.4rem;
+  color: var(--accent);
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.screen-playlist .entity-header {
+  align-items: center;
+  padding-top: 2rem;
+}
+.screen-playlist .detail-actions {
+  margin: 1.5rem 0 0;
+}
+
+/* Channel page: the Videos title sits with its sort buttons. */
+.videos-bar .row-title {
+  margin: 0 2rem 0.75rem 0;
+}
+
+/* Queue controls in the player. */
+.ctrl.key-hint-green::after { background: #43a047; }
+.ctrl.key-hint-blue::after { background: #1e88e5; }
+.ctrl.disabled {
+  opacity: 0.35;
+}

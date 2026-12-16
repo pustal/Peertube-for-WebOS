@@ -10,7 +10,7 @@ It was inspired by the Android clients [PeerIcheTV](https://github.com/alex-rek/
 
 If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 
-> **Status: 0.2.** See [Roadmap](#roadmap) for what comes next.
+> **Status: 0.3.** See [Roadmap](#roadmap) for what comes next.
 
 ## Screenshots
 
@@ -34,12 +34,14 @@ If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 - **Search** for videos and channels on the instance, or on **all of PeerTube** with [Sepia Search](https://sepiasearch.org) (the choice is remembered). Videos and channels found elsewhere open from their own instance.
 - **Following**: follow channels from any instance with the **Follow** button on their page. Their newest videos are merged into one feed under **Following** and on Home. Followed channels are kept on the TV (up to 200), so no account is needed, and they stay when you change instance.
 - **Video page**: title, channel, views, date, likes, description (with a scrollable "Full description" for long ones), category, language, licence and tags, and more videos from the same channel.
-- **Channel page**: banner, avatar, followers, description, Follow, and every video, sorted by date, views or likes.
+- **Channel page**: banner, avatar, followers, description, Follow, its playlists, and every video, sorted by date, views or likes.
+- **Playlists**: on Home, in Search and on channel pages. A playlist's page lists its videos, with **Play all** and **Shuffle** (up to 200 videos queued).
 - **Player**:
-  - Plays PeerTube's adaptive HLS stream with the TV's own player, or a fixed-resolution MP4 (Settings → Quality). If a stream doesn't play, it moves on to the next one by itself, keeping the position.
-  - **Quality** and **Speed** menus, and **Subtitles** (turned on by themselves in your language, if set).
+  - Plays PeerTube's adaptive HLS stream with [hls.js](https://github.com/video-dev/hls.js), which loads only the part of the video around the playback position: jumping into the middle of a long video, or resuming one, takes a couple of seconds. The TV's own HLS player (Settings → Streaming player) and the MP4 files are fallbacks; if a stream doesn't play, or a jump doesn't land, the player moves on to the next one by itself, keeping the position.
+  - **Quality** (automatic, a cap such as 720p, the TV's own player, or an MP4 file) and **Speed** menus, and **Subtitles** (turned on by themselves in your language, if set).
   - **Seek previews**: frames above the timeline while seeking, from the instance's storyboards (PeerTube 6 and newer), kept in memory only.
   - Left/Right seek (presses add up, then jump once), Channel Up/Down a minute, the media keys, Red to start over, Yellow to play/pause.
+  - When playing a playlist, **Previous** and **Next** (or Green and Blue), the position in the list at the top, and the next video starts by itself a few seconds after one ends.
   - Live streams, with no timeline.
 - **Resume**: where you stopped is kept on the TV (not on the instance) for Resume and "Continue watching". It can be turned off or cleared in Settings.
 - **Sensitive videos** are hidden by default (Settings → Sensitive videos).
@@ -72,7 +74,7 @@ and install **PeerTube** from the list.
 Download the `.ipk` from the [releases](https://github.com/pustal/Peertube-for-WebOS/releases) and install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or with the CLI:
 
 ```sh
-npx ares-install -d tv io.github.pustal.peertube_0.2.0_all.ipk
+npx ares-install -d tv io.github.pustal.peertube_0.3.0_all.ipk
 ```
 
 The app needs webOS 4 (2018) or newer.
@@ -94,7 +96,6 @@ npm run watch        # rebuild dist/ on every change
 npm run serve        # serve dist/ on http://localhost:8080 (arrows, Enter, Escape = Back)
 ```
 
-Desktop Chrome may not play HLS; the player then uses the MP4 files, as it would on a TV that can't.
 
 On a TV in developer mode (registered as `tv` with `npx ares-setup-device`):
 
@@ -113,8 +114,8 @@ src/
   api/               PeerTube REST API (types, client, endpoints, Sepia Search, following feed, instance directory, image URLs)
   cache/             bounded thumbnail cache
   nav/               spatial navigation for the remote
-  player/            choosing what to play (HLS or files), seek previews
-  screens/           setup, home, search, following, browse, video, channel, player, settings
+  player/            choosing what to play (hls.js, the TV's HLS or files), seek previews
+  screens/           setup, home, search, following, browse, video, channel, playlist, player, settings
   ui/                router, sidebar, cards, rows, grids, dialogs
   util/              DOM helpers, keys, formatting
   following.ts       followed channels (on the TV)
@@ -127,10 +128,8 @@ The app is TypeScript in strict mode, without a UI framework (TVs have slow CPUs
 
 ## Roadmap
 
-- Playlists
 - Signing in to an account: subscriptions, history and likes from the instance
 - Comments
-- hls.js for TVs whose own player has trouble with HLS
 
 ## Licence
 

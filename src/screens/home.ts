@@ -6,15 +6,15 @@ import { Screen } from '../ui/router';
 import { clear, h } from '../util/dom';
 import { createRow, type Row } from '../ui/row';
 import {
-  actorName, cardItem, isOnAir, videoCard,
+  actorName, cardItem, isOnAir, playlistCard, videoCard,
 } from '../ui/cards';
 import {
   ensureVisible, focusFirst, getFocused, userActions,
 } from '../nav/focus';
 import { bindImage } from '../cache/imageCache';
-import { listVideos, type ListOptions } from '../api/peertube';
-import { thumbnailUrl } from '../api/media';
-import type { Video } from '../api/types';
+import { listPlaylists, listVideos, type ListOptions } from '../api/peertube';
+import { playlistThumbnailUrl, thumbnailUrl } from '../api/media';
+import type { Video, VideoPlaylist } from '../api/types';
 import { continueWatching } from '../history';
 import { followingFeed } from '../api/feed';
 import { followedChannels } from '../following';
@@ -90,6 +90,14 @@ export class HomeScreen extends Screen {
       videoRow('Recently added', { sort: '-publishedAt' }),
       videoRow(`From ${instanceName}`, { sort: '-publishedAt', scope: 'local' }),
       videoRow('Most liked', { sort: '-likes' }),
+      createRow<VideoPlaylist>({
+        title: 'Playlists',
+        kind: 'playlist',
+        render: (p) => playlistCard(p),
+        onFocusItem,
+        // Empty playlists are left out: there is nothing to play.
+        load: () => listPlaylists({ start: 0, count: ROW_SIZE }).then((r) => r.data.filter((p) => p.videosLength > 0)),
+      }),
     ];
     for (const r of rows) this.rows.appendChild(r.el);
 
@@ -174,6 +182,13 @@ export class HomeScreen extends Screen {
       text = markdownToText(v.truncatedDescription || v.description);
       // Backdrops are big; keep them in RAM only so they never use storage.
       image = thumbnailUrl(v, 960);
+    } else if (item.kind === 'playlist') {
+      const p = item.playlist;
+      const owner = p.videoChannel || p.ownerAccount;
+      title = p.displayName;
+      meta = ['Playlist', owner ? actorName(owner) : null, countLabel(p.videosLength || 0, 'video'), timeAgo(p.updatedAt)];
+      text = markdownToText(p.description);
+      image = playlistThumbnailUrl(p, 960);
     } else {
       title = actorName(item.channel);
       meta = [item.channel.host, countLabel(item.channel.followersCount, 'follower')];

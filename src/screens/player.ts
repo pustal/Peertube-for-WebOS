@@ -8,11 +8,16 @@
  * - Up/Down: show the controls
  * - Play, Pause, Stop, Rewind, Fast-forward: as labelled
  * - Channel up/down: forward/back a minute (presses add up like Left/Right)
- * - Colour buttons: Red start over, Yellow play/pause
+ * - Colour buttons, left to right: Red start over, Green previous video,
+ *   Yellow play/pause, Blue next video (Previous/Next when playing a queue)
  * - Back: hide the controls, or leave the player
  *
  * Sources: see player/sources.ts. When one fails, the next is tried from the
  * same position; Quality lists them all.
+ *
+ * Queue: opened with `queue` (a playlist's Play all), the next video starts
+ * by itself a few seconds after one ends, the controls get Previous and
+ * Next, and the top shows the position ("3 of 20").
  *
  * Live streams have no timeline: seeking is off and the top shows "LIVE".
  *
@@ -33,9 +38,11 @@ import {
 import { SeekPreview } from '../player/seekPreview';
 import { messageOf } from '../api/client';
 import type { Video, VideoCaption, VideoDetails } from '../api/types';
+import type { PlayQueue, PlayerRoute } from '../ui/navigate';
 import {
-  allSources, buildSources, canPlayHls, type Source,
+  allSources, buildSources, canPlayHlsNatively, type Capabilities, type Source,
 } from '../player/sources';
+import { HlsEngine, hlsJsSupported } from '../player/hlsEngine';
 import { recordProgress } from '../history';
 
 const HIDE_CONTROLS_MS = 5000;
@@ -46,8 +53,19 @@ const SAVE_EVERY_S = 15;
 const START_TIMEOUT_MS = 20000;
 /** Seconds Channel up/down jump forward/back. */
 const CHANNEL_SEEK_S = 60;
+/** How long after a seek the position is checked (see verifySeek). */
+const SEEK_CHECK_MS = 2500;
+/** Seconds a seek may land away from its target (keyframes) and still count. */
+const SEEK_TOLERANCE_S = 10;
+/** Seconds between the end of a queued video and the start of the next. */
+const NEXT_DELAY_MS = 4000;
 /** Playback speeds offered. */
 const SPEEDS: readonly number[] = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+/** Identifies a source in the Quality menu (an HLS stream has one URL for several caps). */
+function sourceKey(s: Source): string {
+  return `${s.kind}|${s.height}|${s.url}`;
+}
 
 /** True when a video object already carries its streams (it came from the video page). */
 function hasStreams(v: Video): v is VideoDetails {
@@ -59,6 +77,10 @@ export class PlayerScreen extends Screen {
   private video: Video;
   private details: VideoDetails | null = null;
   private readonly startAt: number;
+  /** The list being played, if any, and this video's place in it. */
+  private readonly queue: PlayQueue | null;
+  private readonly queueIndex: number;
+  private nextTimer = 0;
   /** The instance the video is loaded from (captions and previews too). */
   private base: string;
   /** Seek preview frames, when the instance has them. */
@@ -69,6 +91,9 @@ export class PlayerScreen extends Screen {
   private readonly osdTime: HTMLElement;
   private sources: Source[] = [];
   private sourceIndex = 0;
+  /** hls.js, while an HLS source plays through it. */
+  private engine: HlsEngine | null = null;
+  private verifyTimer = 0;
   private captions: VideoCaption[] = [];
   /** Language id of the subtitles on screen ('' = off). */
   private subtitleChoice = '';
@@ -108,13 +133,16 @@ export class PlayerScreen extends Screen {
    * @param opts.video  the video (a card's data is enough; details load here)
    * @param opts.start  seconds to start at
    * @param opts.base   the instance the video came from (default: the current one)
+   * @param opts.queue  a list to play in order (with opts.queueIndex)
    */
-  constructor(opts: { video: Video; start: number; base?: string }) {
+  constructor(opts: PlayerRoute) {
     super();
     this.fullscreen = true;
     this.video = opts.video;
     this.startAt = opts.start || 0;
     this.base = opts.base || instanceUrl();
+    this.queue = opts.queue && opts.queue.videos.length > 1 ? opts.queue : null;
+    this.queueIndex = opts.queueIndex || 0;
     this.el.classList.add('screen-player', 'no-scroll');
     if (this.video.isLive) this.el.classList.add('live');
 
@@ -145,9 +173,13 @@ export class PlayerScreen extends Screen {
       this.captionsButton,
       this.ctrl('quality', 'Quality', () => this.pickSource()),
       live ? null : this.ctrl('speed', 'Speed', () => this.pickSpeed()),
+      this.queue ? this.queueCtrl('prev', 'Previous', -1, 'green') : null,
+      this.queue ? this.queueCtrl('next', 'Next', 1, 'blue') : null,
     ]);
     this.title = h('div', { class: 'player-title' }, this.video.name);
-    this.subtitle = h('div', { class: 'player-source' }, actorName(this.video.channel));
+    this.subtitle = h('div', { class: 'player-source' }, this.queue
+      ? `${actorName(this.video.channel)} · ${this.queueIndex + 1} of ${this.queue.videos.length} in ${this.queue.title}`
+      : actorName(this.video.channel));
     this.sourceLabel = h('div', { class: 'player-source' });
     this.controls = h('div', { class: 'player-controls' }, [
       h('div', { class: 'player-top' }, [this.title, this.subtitle, this.sourceLabel]),
@@ -185,7 +217,10 @@ export class PlayerScreen extends Screen {
     on('waiting', () => this.el.classList.add('buffering'));
     on('canplay', () => this.el.classList.remove('buffering'));
     on('ended', () => this.onEnded());
-    on('error', () => this.onError());
+    // With hls.js, decoding errors are recovered (or reported) by hls.js itself.
+    on('error', () => {
+      if (!this.engine) this.onError();
+    });
     on('progress', () => this.drawBuffered());
     on('durationchange', () => this.drawTime(this.position()));
 
@@ -201,9 +236,53 @@ export class PlayerScreen extends Screen {
    * A control button with an icon and a label under it.
    * @param colourKey  the remote's colour button that does the same; shown as a dot
    */
-  private ctrl(iconName: IconName, label: string, fn: () => void, colourKey?: 'red' | 'yellow'): HTMLElement {
+  private ctrl(iconName: IconName, label: string, fn: () => void, colourKey?: 'red' | 'green' | 'yellow' | 'blue'): HTMLElement {
     const cls = `ctrl focusable${colourKey ? ` key-hint key-hint-${colourKey}` : ''}`;
     return h('div', { class: cls, onSelect: fn }, [icon(iconName), h('span', { class: 'ctrl-label' }, label)]);
+  }
+
+  /**
+   * Previous / Next in a queue. At the start or end of the list the button
+   * is dimmed and skipped by the highlight (the row keeps its layout).
+   * @param step  -1 previous, 1 next
+   */
+  private queueCtrl(iconName: IconName, label: string, step: -1 | 1, colourKey: 'green' | 'blue'): HTMLElement {
+    const b = this.ctrl(iconName, label, () => this.skipQueued(step), colourKey);
+    if (!this.queuedVideo(step)) b.classList.add('disabled');
+    return b;
+  }
+
+  /** The video `step` places away in the queue, if any. */
+  private queuedVideo(step: number): Video | null {
+    return this.queue ? this.queue.videos[this.queueIndex + step] || null : null;
+  }
+
+  /**
+   * Green / Blue and the Previous / Next buttons: another video of the
+   * queue. Without a queue (or at its ends) a short message says why.
+   */
+  private skipQueued(step: -1 | 1): void {
+    if (!this.queue) {
+      toast('Previous and Next work when playing a playlist (Play all).');
+      return;
+    }
+    if (!this.queuedVideo(step)) {
+      toast(step > 0 ? 'This is the last video in the list.' : 'This is the first video in the list.');
+      return;
+    }
+    this.playQueued(this.queueIndex + step);
+  }
+
+  /** Replaces this player with one for another video of the queue. */
+  private playQueued(index: number): void {
+    window.clearTimeout(this.nextTimer);
+    this.nextTimer = 0;
+    const queue = this.queue;
+    const video = queue ? queue.videos[index] : null;
+    if (!queue || !video || this.destroyed || !this.router) return;
+    this.router.replaceTop(new PlayerScreen({
+      video, start: 0, base: queue.base, queue, queueIndex: index,
+    }));
   }
 
   // -------------------------------------------------------------------------
@@ -218,7 +297,7 @@ export class PlayerScreen extends Screen {
       if (hasStreams(this.video)) {
         details = this.video;
       } else {
-        const found = await resolveVideo(this.video);
+        const found = await resolveVideo(this.video, this.base);
         details = found.video;
         this.base = found.base;
       }
@@ -231,10 +310,10 @@ export class PlayerScreen extends Screen {
     this.video = details;
     this.title.textContent = details.name;
 
-    const hls = canPlayHls(this.player);
-    this.sources = buildSources(details, getSettings().quality, hls);
+    const caps = this.capabilities();
+    this.sources = buildSources(details, getSettings().quality, caps);
     if (!this.sources.length) {
-      this.fail(details.isLive && !hls
+      this.fail(details.isLive && !caps.hlsjs && !caps.nativeHls
         ? 'This TV can’t play live streams (HLS).'
         : 'This video has no stream this TV can play.');
       return;
@@ -251,6 +330,15 @@ export class PlayerScreen extends Screen {
     focus(this.playButton, { scroll: false });
   }
 
+  /** What this TV can play, and the HLS player chosen in Settings. */
+  private capabilities(): Capabilities {
+    return {
+      hlsjs: hlsJsSupported(),
+      nativeHls: canPlayHlsNatively(this.player),
+      prefer: getSettings().hlsEngine,
+    };
+  }
+
   override onHide(): void {
     this.saveProgress();
   }
@@ -261,6 +349,9 @@ export class PlayerScreen extends Screen {
     window.clearTimeout(this.hideTimer);
     window.clearTimeout(this.seekTimer);
     window.clearTimeout(this.startTimer);
+    window.clearTimeout(this.verifyTimer);
+    window.clearTimeout(this.nextTimer);
+    this.stopEngine();
     // Release the hardware decoder right away; TVs only have one or two.
     this.player.pause();
     this.player.removeAttribute('src');
@@ -289,26 +380,49 @@ export class PlayerScreen extends Screen {
     this.el.classList.remove('failed');
     this.el.classList.add('buffering');
     this.lastPos = null;
+    window.clearTimeout(this.verifyTimer);
 
     const v = this.player;
-    v.src = source.url;
-    if (at > 0 && !this.video.isLive) {
-      const seekWhenReady = (): void => {
-        v.removeEventListener('loadedmetadata', seekWhenReady);
-        if (this.destroyed) return;
-        try {
-          v.currentTime = at;
-        } catch (e) { /* the TV refused: play from the start */ }
-      };
-      v.addEventListener('loadedmetadata', seekWhenReady);
+    this.stopEngine();
+    const start = this.video.isLive ? 0 : Math.max(0, at);
+    if (source.kind === 'hlsjs') {
+      // hls.js starts loading at the position itself: no seek needed.
+      this.engine = new HlsEngine(v, source.url, {
+        startAt: start,
+        maxHeight: source.height,
+        onFatal: (message) => {
+          console.warn('hls.js:', message);
+          this.onError();
+        },
+      });
+    } else {
+      v.src = source.url;
+      if (start > 0) {
+        const seekWhenReady = (): void => {
+          v.removeEventListener('loadedmetadata', seekWhenReady);
+          if (this.destroyed) return;
+          try {
+            v.currentTime = start;
+          } catch (e) { /* not seekable yet: verifySeek tries again */ }
+          this.verifySeek(start);
+        };
+        v.addEventListener('loadedmetadata', seekWhenReady);
+      }
     }
     const p = v.play();
-    if (p && p.catch) p.catch(() => { /* real failures arrive as 'error' */ });
+    if (p && p.catch) p.catch(() => { /* real failures arrive as errors */ });
 
     window.clearTimeout(this.startTimer);
     this.startTimer = window.setTimeout(() => {
       if (v.readyState < 2) this.onError();
     }, START_TIMEOUT_MS);
+  }
+
+  /** Detaches hls.js, if it is playing. */
+  private stopEngine(): void {
+    if (!this.engine) return;
+    this.engine.destroy();
+    this.engine = null;
   }
 
   /** Falls back to the next source, keeping the position. */
@@ -335,18 +449,26 @@ export class PlayerScreen extends Screen {
   /** The Quality menu: every source; the chosen one goes first. */
   private async pickSource(): Promise<void> {
     if (!this.details) return;
-    const list = allSources(this.details, canPlayHls(this.player));
+    const list = allSources(this.details, this.capabilities());
     if (!list.length) return;
     const current = this.sources[this.sourceIndex];
-    const url = await chooseOption({
+    const key = await chooseOption({
       title: 'Quality',
-      options: list.map((s) => ({ label: s.label, value: s.url })),
-      selected: current ? current.url : undefined,
+      options: list.map((x) => ({ label: x.label, value: sourceKey(x) })),
+      selected: current ? sourceKey(current) : undefined,
     });
-    if (!url || (current && url === current.url)) return;
-    const chosen = list.filter((s) => s.url === url)[0];
+    if (!key || (current && key === sourceKey(current))) return;
+    const chosen = list.filter((x) => sourceKey(x) === key)[0];
+    if (!chosen) return;
     // Keep the others as fallbacks.
-    this.sources = [chosen].concat(this.sources.filter((s) => s.url !== url));
+    this.sources = [chosen].concat(this.sources.filter((x) => sourceKey(x) !== key));
+    if (current && current.kind === 'hlsjs' && chosen.kind === 'hlsjs' && this.engine) {
+      // Same stream, another quality cap: no need to reload.
+      this.sourceIndex = 0;
+      this.engine.setMaxHeight(chosen.height);
+      this.sourceLabel.textContent = chosen.label;
+      return;
+    }
     this.play(0, this.position());
   }
 
@@ -442,8 +564,62 @@ export class PlayerScreen extends Screen {
     try {
       this.player.currentTime = target;
     } catch (e) { /* not seekable yet */ }
+    // hls.js lands where asked; the TV's own player and files may not.
+    if (!this.engine) this.verifySeek(target);
     this.lastPos = null; // a jump is not watching
     this.drawTime(target);
+  }
+
+  /**
+   * Checks that a seek really landed. A file or the TV's own HLS player can
+   * get stuck, or quietly start again from 0, on a jump into a long video.
+   * The seek is tried once more; then the player switches to another kind
+   * of source (hls.js first) at the target.
+   * @param target   seconds
+   * @param retried  true on the second check
+   */
+  private verifySeek(target: number, retried?: boolean): void {
+    window.clearTimeout(this.verifyTimer);
+    if (target < SEEK_TOLERANCE_S) return; // can't tell a failed seek from a short one
+    const started = Date.now();
+    const check = (): void => {
+      if (this.destroyed) return;
+      const v = this.player;
+      if (v.seeking || v.readyState < 2) {
+        // Still working on it: give it up to the start timeout.
+        if (Date.now() - started < START_TIMEOUT_MS) {
+          this.verifyTimer = window.setTimeout(check, 500);
+          return;
+        }
+      } else if (Math.abs(this.position() - target) <= SEEK_TOLERANCE_S) {
+        return;
+      }
+      if (!retried) {
+        try {
+          v.currentTime = target;
+        } catch (e) { /* handled by the next check */ }
+        this.verifySeek(target, true);
+        return;
+      }
+      this.seekFailed(target);
+    };
+    this.verifyTimer = window.setTimeout(check, SEEK_CHECK_MS);
+  }
+
+  /** The source can't seek: carries on from `target` with another kind of source. */
+  private seekFailed(target: number): void {
+    const kind = this.sources[this.sourceIndex].kind;
+    let index = -1;
+    for (let i = 0; i < this.sources.length; i += 1) {
+      if (i === this.sourceIndex || this.sources[i].kind === kind) continue;
+      if (index < 0 || this.sources[i].kind === 'hlsjs') index = i;
+    }
+    if (index < 0) {
+      toast('This video can’t jump to that point on this TV.', 'error');
+      return;
+    }
+    toast(`Can't jump in ${this.sources[this.sourceIndex].label}. Switching to ${this.sources[index].label}.`);
+    this.play(index, target);
   }
 
   private seekBy(delta: number): void {
@@ -504,6 +680,12 @@ export class PlayerScreen extends Screen {
 
   private onEnded(): void {
     this.saveProgress();
+    const next = this.queuedVideo(1);
+    if (next) {
+      toast(`Up next: ${next.name}`);
+      this.nextTimer = window.setTimeout(() => this.playQueued(this.queueIndex + 1), NEXT_DELAY_MS);
+      return;
+    }
     this.showControls(true);
   }
 
@@ -648,6 +830,12 @@ export class PlayerScreen extends Screen {
       case KEY.RED:
         this.seekTo(0);
         return true;
+      case KEY.GREEN:
+        this.skipQueued(-1);
+        return true;
+      case KEY.BLUE:
+        this.skipQueued(1);
+        return true;
       default:
         break;
     }
@@ -673,6 +861,12 @@ export class PlayerScreen extends Screen {
   }
 
   override onBack(): boolean {
+    if (this.nextTimer) {
+      // Back during "Up next": stay on this video.
+      window.clearTimeout(this.nextTimer);
+      this.nextTimer = 0;
+      return true;
+    }
     if (this.seekTarget !== null) {
       // Cancel a pending seek.
       window.clearTimeout(this.seekTimer);

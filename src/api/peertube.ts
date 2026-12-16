@@ -7,7 +7,8 @@
  */
 import { ApiError, getJson, type Query } from './client';
 import type {
-  ActorImage, ActorSummary, ResultList, ServerConfig, Storyboard, Video, VideoCaption, VideoChannel, VideoDetails,
+  ActorImage, ActorSummary, PlaylistElement, ResultList, ServerConfig, Storyboard, Video, VideoCaption, VideoChannel,
+  VideoDetails, VideoPlaylist,
 } from './types';
 import { getSettings } from '../settings';
 
@@ -201,15 +202,18 @@ function isNotFound(err: unknown): boolean {
  * Loads a video, wherever it lives. The current instance knows its own
  * videos and those of the instances it follows; a video found elsewhere
  * (e.g. with Sepia Search) is loaded from its own instance instead.
+ * @param base  the instance to ask first (default: the current one)
  * @returns the video and the base URL of the instance that answered, for
  *   the follow-up requests (captions, storyboards)
  */
-export async function resolveVideo(video: Video): Promise<{ video: VideoDetails; base: string }> {
+export async function resolveVideo(video: Video, base?: string): Promise<{ video: VideoDetails; base: string }> {
+  const first = base || instanceUrl();
   try {
-    return { video: await getVideo(video.uuid), base: instanceUrl() };
+    const found = await getVideo(video.uuid, first);
+    return { video: first === instanceUrl() ? found : rebaseVideo(found, first), base: first };
   } catch (err: unknown) {
     const origin = originOf(video.url) || (video.channel ? `https://${video.channel.host}` : null);
-    if (!isNotFound(err) || !origin || origin === instanceUrl()) throw err;
+    if (!isNotFound(err) || !origin || origin === first) throw err;
     return { video: rebaseVideo(await getVideo(video.uuid, origin), origin), base: origin };
   }
 }
@@ -283,6 +287,74 @@ export async function channelVideosAnywhere(actor: { name: string; host: string 
 }
 
 // ---------------------------------------------------------------------------
+// Playlists
+// ---------------------------------------------------------------------------
+
+/** Public playlists of the instance, most recently updated first. */
+export function listPlaylists(page: Page): Promise<ResultList<VideoPlaylist>> {
+  return getJson<ResultList<VideoPlaylist>>(api('/video-playlists'), {
+    start: page.start, count: page.count, sort: '-updatedAt', playlistType: 1,
+  });
+}
+
+/** Searches playlists by name on the instance. */
+export function searchPlaylists(text: string, page: Page): Promise<ResultList<VideoPlaylist>> {
+  return getJson<ResultList<VideoPlaylist>>(api('/search/video-playlists'), {
+    search: text, start: page.start, count: page.count,
+  });
+}
+
+/** Makes a playlist's thumbnail path absolute against the instance that sent it. */
+function rebasePlaylist(p: VideoPlaylist, base: string): VideoPlaylist {
+  return base === instanceUrl() ? p : Object.assign({}, p, {
+    thumbnailPath: p.thumbnailPath ? absolute(p.thumbnailPath, base) : p.thumbnailPath,
+    videoChannel: p.videoChannel ? rebaseActor(p.videoChannel, base) : p.videoChannel,
+    ownerAccount: p.ownerAccount ? rebaseActor(p.ownerAccount, base) : p.ownerAccount,
+  });
+}
+
+/** A channel's playlists, wherever the channel lives. */
+export async function channelPlaylists(actor: { name: string; host: string }, page: Page, base?: string): Promise<ResultList<VideoPlaylist>> {
+  const path = `/video-channels/${encodeURIComponent(channelHandle(actor))}/video-playlists`;
+  const ask = (b: string): Promise<ResultList<VideoPlaylist>> => getJson<ResultList<VideoPlaylist>>(api(path, b), {
+    start: page.start, count: page.count, sort: '-updatedAt',
+  }).then((r) => ({ total: r.total, data: (r.data || []).map((p) => rebasePlaylist(p, b)) }));
+  const first = base || instanceUrl();
+  try {
+    return await ask(first);
+  } catch (err: unknown) {
+    const origin = `https://${actor.host}`;
+    if (!isNotFound(err) || origin === first) throw err;
+    return ask(origin);
+  }
+}
+
+/**
+ * The videos of a playlist, in order. Entries whose video was removed or is
+ * private are left out (they still count in `total`).
+ * @param base  the instance to ask (default: the current one; on "not found"
+ *   the playlist's own instance is asked instead)
+ */
+export async function playlistVideos(playlist: VideoPlaylist, page: Page, base?: string): Promise<{ total: number; data: Video[]; base: string }> {
+  const path = `/video-playlists/${encodeURIComponent(playlist.uuid)}/videos`;
+  const ask = (b: string): Promise<{ total: number; data: Video[]; base: string }> => getJson<ResultList<PlaylistElement>>(api(path, b), {
+    start: page.start, count: page.count,
+  }).then((r) => ({
+    total: r.total,
+    data: rebaseVideos((r.data || []).map((e) => e.video).filter((v): v is Video => !!v), b),
+    base: b,
+  }));
+  const first = base || instanceUrl();
+  try {
+    return await ask(first);
+  } catch (err: unknown) {
+    const origin = originOf(playlist.url);
+    if (!isNotFound(err) || !origin || origin === first) throw err;
+    return ask(origin);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Sepia Search (search across all of PeerTube)
 // ---------------------------------------------------------------------------
 
@@ -312,6 +384,13 @@ export function sepiaSearchVideos(text: string, page: Page): Promise<ResultList<
   return getJson<ResultList<SepiaVideo>>(`${SEPIA_URL}/search/videos`, {
     search: text, start: page.start, count: page.count, nsfw: nsfwParam(), sort: '-match',
   }).then((r) => ({ total: r.total, data: (r.data || []).map(fromSepia) }));
+}
+
+/** Searches playlists on every instance Sepia Search indexes. */
+export function sepiaSearchPlaylists(text: string, page: Page): Promise<ResultList<VideoPlaylist>> {
+  return getJson<ResultList<VideoPlaylist>>(`${SEPIA_URL}/search/video-playlists`, {
+    search: text, start: page.start, count: page.count,
+  });
 }
 
 /** Searches channels on every instance Sepia Search indexes. */

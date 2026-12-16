@@ -33,6 +33,12 @@ export const QUALITY_CHOICES: ReadonlyArray<{ value: QualityPreference; label: s
   { value: 360, label: '360p' },
 ];
 
+/**
+ * Which player plays HLS: hls.js (quick to seek and resume) or the TV's own
+ * (lighter on the CPU; slow to seek on some models).
+ */
+export type HlsEngineChoice = 'hlsjs' | 'native';
+
 /** Where Search looks: the current instance, or all of PeerTube (Sepia Search). */
 export type SearchScope = 'instance' | 'everywhere';
 
@@ -55,6 +61,8 @@ export interface Settings {
   rememberProgress: boolean;
   /** Where Search looks (the last choice is kept). */
   searchScope: SearchScope;
+  /** Which player plays HLS streams. */
+  hlsEngine: HlsEngineChoice;
   /** Show seek preview frames in the player when the instance has them. */
   seekPreview: boolean;
 }
@@ -71,6 +79,7 @@ export const DEFAULTS: Readonly<Settings> = {
   rememberProgress: true,
   searchScope: 'instance',
   seekPreview: true,
+  hlsEngine: 'hlsjs',
 };
 
 let current: Settings = load();

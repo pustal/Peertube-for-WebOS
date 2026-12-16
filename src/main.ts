@@ -24,6 +24,7 @@ import { ChannelScreen } from './screens/channel';
 import { FollowingScreen } from './screens/following';
 import { HomeScreen } from './screens/home';
 import { PlayerScreen } from './screens/player';
+import { PlaylistScreen } from './screens/playlist';
 import { SearchScreen } from './screens/search';
 import { SettingsScreen } from './screens/settings';
 import { SetupScreen } from './screens/setup';
@@ -57,6 +58,7 @@ function showSetup(error?: string): void {
 registerNavigation(router, {
   video: (video) => new VideoScreen(video),
   channel: (channel) => new ChannelScreen(channel),
+  playlist: (playlist) => new PlaylistScreen(playlist),
   player: (opts) => new PlayerScreen(opts),
 }, {
   home: () => new HomeScreen(),

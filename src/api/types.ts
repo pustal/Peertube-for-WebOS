@@ -155,6 +155,40 @@ export interface VideoChannel extends ActorSummary {
   videosCount?: number;
 }
 
+/** A playlist (GET /api/v1/video-playlists, a channel's playlists, search). */
+export interface VideoPlaylist {
+  id: number;
+  uuid: string;
+  shortUUID?: string;
+  /** The playlist's page on its own instance (tells where it lives). */
+  url?: string;
+  displayName: string;
+  description?: string | null;
+  /** Number of videos in it. */
+  videosLength: number;
+  /** Relative to the instance that answered; null for a playlist without one. */
+  thumbnailPath?: string | null;
+  /** Sepia Search results: an absolute (proxied) URL. */
+  thumbnailUrl?: string | null;
+  /** Every thumbnail size (recent versions). */
+  thumbnails?: Thumbnail[];
+  ownerAccount?: ActorSummary;
+  /** The channel it belongs to (null for a user's own playlist). */
+  videoChannel?: ActorSummary | null;
+  isLocal?: boolean;
+  updatedAt?: string;
+}
+
+/** One entry of a playlist. The video is null when it was removed or is private. */
+export interface PlaylistElement {
+  id: number;
+  position: number;
+  /** Play only this part of the video (seconds), when set. */
+  startTimestamp?: number | null;
+  stopTimestamp?: number | null;
+  video: Video | null;
+}
+
 /** A page of results. */
 export interface ResultList<T> {
   total: number;

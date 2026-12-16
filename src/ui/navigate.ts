@@ -3,7 +3,7 @@
  * video" without importing every other screen (which would create import
  * cycles). main.ts registers the factories at startup.
  */
-import type { ActorSummary, Video } from '../api/types';
+import type { ActorSummary, Video, VideoPlaylist } from '../api/types';
 import type { Router, Screen } from './router';
 
 /** Sidebar sections. */
@@ -15,12 +15,35 @@ export interface Routes {
   video: Video;
   /** A channel page. */
   channel: ActorSummary;
+  /** A playlist page. */
+  playlist: VideoPlaylist;
   /**
    * The player, starting at `start` seconds. `base` is the instance the
    * video was loaded from, when not the current one (captions and seek
    * previews are asked of it too).
    */
-  player: { video: Video; start: number; base?: string };
+  player: PlayerRoute;
+}
+
+/** A list of videos played one after another (a playlist's Play all). */
+export interface PlayQueue {
+  videos: Video[];
+  /** Name shown in the player, e.g. the playlist's. */
+  title: string;
+  /** Instance the videos were listed by (they are loaded from there). */
+  base?: string;
+}
+
+/** What the player is opened with. */
+export interface PlayerRoute {
+  video: Video;
+  /** Seconds to start at. */
+  start: number;
+  /** The instance the video was loaded from, when not the current one. */
+  base?: string;
+  /** Play this list in order; `video` is `queue.videos[queueIndex]`. */
+  queue?: PlayQueue;
+  queueIndex?: number;
 }
 
 /** Builds the screen for each route. */

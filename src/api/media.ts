@@ -3,7 +3,9 @@
  * objects, across the PeerTube versions that name them differently.
  */
 import { absolute } from './peertube';
-import type { ActorImage, ActorSummary, Video, VideoChannel } from './types';
+import type {
+  ActorImage, ActorSummary, Video, VideoChannel, VideoPlaylist,
+} from './types';
 
 /**
  * The best thumbnail URL for a width: the smallest thumbnail at least that
@@ -42,4 +44,12 @@ export function avatarUrl(actor: ActorSummary, width: number): string | null {
 /** A channel's banner for a display width. */
 export function bannerUrl(channel: VideoChannel, width: number): string | null {
   return pickImage(channel.banners, width);
+}
+
+/** A playlist's thumbnail for a display width (null when it has none). */
+export function playlistThumbnailUrl(p: VideoPlaylist, width: number): string | null {
+  const sizes = (p.thumbnails || []).filter((t) => t.width > 0 && t.fileUrl).sort((a, b) => a.width - b.width);
+  const fit = sizes.filter((t) => t.width >= width)[0] || sizes[sizes.length - 1];
+  if (fit) return fit.fileUrl;
+  return p.thumbnailUrl || absolute(p.thumbnailPath);
 }

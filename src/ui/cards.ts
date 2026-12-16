@@ -10,8 +10,10 @@
  */
 import { h, icon } from '../util/dom';
 import { bindImage } from '../cache/imageCache';
-import { avatarUrl, thumbnailUrl } from '../api/media';
-import type { ActorSummary, Video, VideoChannel } from '../api/types';
+import { avatarUrl, playlistThumbnailUrl, thumbnailUrl } from '../api/media';
+import type {
+  ActorSummary, Video, VideoChannel, VideoPlaylist,
+} from '../api/types';
 import { countLabel, formatDuration, timeAgo } from '../util/format';
 import { resumePosition } from '../history';
 import { openItem } from './navigate';
@@ -24,7 +26,8 @@ const AVATAR_WIDTH = 160;
 /** What a card shows. */
 export type CardItem =
   | { kind: 'video'; video: Video }
-  | { kind: 'channel'; channel: VideoChannel };
+  | { kind: 'channel'; channel: VideoChannel }
+  | { kind: 'playlist'; playlist: VideoPlaylist };
 
 /** The kinds of card, for skeletons and layout. */
 export type CardKind = CardItem['kind'];
@@ -117,6 +120,29 @@ export function channelCard(channel: VideoChannel): HTMLElement {
     ]),
   ]);
   items.set(card, { kind: 'channel', channel });
+  return card;
+}
+
+/** Playlist card: thumbnail with the video count, title and channel. */
+export function playlistCard(playlist: VideoPlaylist): HTMLElement {
+  const owner = playlist.videoChannel || playlist.ownerAccount;
+  const card = h('div', {
+    class: 'card card-playlist focusable',
+    onSelect: () => openItem('playlist', playlist),
+  }, [
+    h('div', { class: 'thumb ratio-16x9' }, [
+      lazyImage(playlistThumbnailUrl(playlist, VIDEO_THUMB_WIDTH), VIDEO_THUMB_WIDTH),
+      h('div', { class: 'playlist-count' }, [icon('list'), h('span', null, String(playlist.videosLength || 0))]),
+    ]),
+    h('div', { class: 'card-text' }, [
+      h('div', { class: 'card-title' }, playlist.displayName),
+      h('div', { class: 'card-sub' }, [
+        owner ? h('span', null, actorName(owner)) : null,
+        h('span', null, countLabel(playlist.videosLength || 0, 'video')),
+      ]),
+    ]),
+  ]);
+  items.set(card, { kind: 'playlist', playlist });
   return card;
 }
 

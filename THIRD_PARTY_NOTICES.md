@@ -7,6 +7,7 @@ file).
 
 | Component | Use | Licence |
 |---|---|---|
+| [hls.js](https://github.com/video-dev/hls.js) by Dailymotion and the hls.js contributors | Plays HLS streams (bundled into `app.js`) | Apache License 2.0 (`licenses/hls.js-LICENSE.txt`) |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase | QR codes in the link dialog (Settings → About), bundled into `app.js` | MIT (`licenses/qrcode-generator.txt`) |
 | [Figtree](https://github.com/erikdkennedy/figtree) by The Figtree Project Authors, via [Fontsource](https://fontsource.org) | Body text font (`fonts/`) | SIL OFL 1.1 (`licenses/Figtree-OFL.txt`) |
 | [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) by The Bricolage Grotesque Project Authors, via [Fontsource](https://fontsource.org) | Heading font (`fonts/`) | SIL OFL 1.1 (`licenses/BricolageGrotesque-OFL.txt`) |

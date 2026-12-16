@@ -10,14 +10,19 @@ import { Screen } from '../ui/router';
 import { h, icon } from '../util/dom';
 import { Grid } from '../ui/grid';
 import { toast } from '../ui/overlay';
-import { actorName, lazyImage, videoCard } from '../ui/cards';
+import {
+  actorName, lazyImage, playlistCard, videoCard,
+} from '../ui/cards';
+import { createRow } from '../ui/row';
 import { focusFirst } from '../nav/focus';
 import { bindImage } from '../cache/imageCache';
 import {
-  SORT_LABELS, channelVideosAnywhere, instanceUrl, resolveChannel, type VideoSort,
+  SORT_LABELS, channelPlaylists, channelVideosAnywhere, instanceUrl, resolveChannel, type VideoSort,
 } from '../api/peertube';
 import { avatarUrl, bannerUrl } from '../api/media';
-import type { ActorSummary, Video, VideoChannel } from '../api/types';
+import type {
+  ActorSummary, Video, VideoChannel, VideoPlaylist,
+} from '../api/types';
 import { countLabel, markdownToText, shortCount } from '../util/format';
 import {
   MAX_CHANNELS, follow, isFollowing, unfollow,
@@ -79,9 +84,17 @@ export class ChannelScreen extends Screen {
 
     this.el.appendChild(h('div', { class: 'detail-backdrop channel-backdrop' }, this.backdrop));
     this.el.appendChild(this.header);
-    this.el.appendChild(h('div', { class: 'toolbar nav-group', 'data-no-memory': true }, [
-      this.followButton,
-      h('span', { class: 'toolbar-gap' }),
+    this.el.appendChild(h('div', { class: 'toolbar nav-group', 'data-no-memory': true }, this.followButton));
+    // The channel's playlists, above its videos (hidden when it has none).
+    this.el.appendChild(createRow<VideoPlaylist>({
+      title: 'Playlists',
+      kind: 'playlist',
+      render: (p) => playlistCard(p),
+      load: () => this.located.then((base) => channelPlaylists(this.channel, { start: 0, count: 20 }, base))
+        .then((r) => r.data.filter((p) => p.videosLength > 0)),
+    }).el);
+    this.el.appendChild(h('div', { class: 'toolbar videos-bar nav-group', 'data-no-memory': true }, [
+      h('h2', { class: 'row-title' }, 'Videos'),
       Array.from(this.sortButtons.values()),
       this.countEl,
     ]));

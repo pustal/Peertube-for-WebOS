@@ -146,6 +146,10 @@ export class SettingsScreen extends Screen {
         h('h2', { class: 'settings-heading' }, 'Playback'),
         this.choice('Quality', 'quality', QUALITY_CHOICES,
           'Automatic adapts to the connection when the TV plays HLS; otherwise up to 1080p. If a stream won’t play, the player tries the next one.'),
+        this.choice('Streaming player', 'hlsEngine', [
+          { label: 'Built-in (hls.js)', value: 'hlsjs', hint: 'Recommended' },
+          { label: 'TV’s own player', value: 'native' },
+        ], 'The built-in player jumps and resumes quickly in long videos. Try the TV’s own if videos stutter.'),
         this.choice('Subtitles', 'subtitleLanguage', SUBTITLE_LANGUAGES,
           'Turned on by themselves when a video has them in this language.'),
         this.choice('Seek previews', 'seekPreview', onOff,

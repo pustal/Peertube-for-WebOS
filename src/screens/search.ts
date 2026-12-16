@@ -9,15 +9,15 @@
 import { Screen } from '../ui/router';
 import { clear, h, icon } from '../util/dom';
 import { createRow } from '../ui/row';
-import { channelCard, videoCard } from '../ui/cards';
+import { channelCard, playlistCard, videoCard } from '../ui/cards';
 import { focus } from '../nav/focus';
 import { KEY } from '../util/keys';
 import {
-  searchChannels, searchVideos, sepiaSearchChannels, sepiaSearchVideos,
+  searchChannels, searchPlaylists, searchVideos, sepiaSearchChannels, sepiaSearchPlaylists, sepiaSearchVideos,
 } from '../api/peertube';
 import { getSettings, updateSettings, type SearchScope } from '../settings';
 import { getServerConfig } from '../session';
-import type { Video, VideoChannel } from '../api/types';
+import type { Video, VideoChannel, VideoPlaylist } from '../api/types';
 
 const DEBOUNCE_MS = 600;
 const PER_ROW = 24;
@@ -39,7 +39,7 @@ export class SearchScreen extends Screen {
     this.input = h('input', {
       class: 'search-input focusable',
       type: 'search',
-      placeholder: 'Search videos and channels',
+      placeholder: 'Search videos, channels and playlists',
       autocomplete: 'off',
       spellcheck: 'false',
       'data-autofocus': true,
@@ -96,12 +96,19 @@ export class SearchScreen extends Screen {
     const everywhere = getSettings().searchScope === 'everywhere';
     const findVideos = everywhere ? sepiaSearchVideos : searchVideos;
     const findChannels = everywhere ? sepiaSearchChannels : searchChannels;
+    const findPlaylists = everywhere ? sepiaSearchPlaylists : searchPlaylists;
     const rows = [
       createRow<Video>({
         title: 'Videos', kind: 'video', render: (v) => videoCard(v), load: () => findVideos(text, page).then((r) => r.data),
       }),
       createRow<VideoChannel>({
         title: 'Channels', kind: 'channel', render: (c) => channelCard(c), load: () => findChannels(text, page).then((r) => r.data),
+      }),
+      createRow<VideoPlaylist>({
+        title: 'Playlists',
+        kind: 'playlist',
+        render: (p) => playlistCard(p),
+        load: () => findPlaylists(text, page).then((r) => r.data.filter((p) => p.videosLength > 0)),
       }),
     ];
     for (const r of rows) this.results.appendChild(r.el);
