@@ -2026,3 +2026,17 @@ body.no-sidebar .content {
 .carrying .edit-remove {
   visibility: hidden;
 }
+
+/* ------------------------------------------------------------------------ */
+/* Touch screens (the Android wrapper on a phone or tablet)                  */
+/* ------------------------------------------------------------------------ */
+
+/* Dialog lists scroll under a finger too (the remote scrolls them itself). */
+body.touch .scroll-y {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+/* No highlight flash on tap: the app draws its own. */
+body.touch {
+  -webkit-tap-highlight-color: transparent;
+}

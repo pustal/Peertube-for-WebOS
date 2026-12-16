@@ -49,6 +49,7 @@ import {
   nativeCurrent, nativeTracks, preferredTrack, setNativeTrack, watchNativeTracks, type AudioChoice,
 } from '../player/audioTracks';
 import { recordProgress } from '../history';
+import { keepScreenOn } from '../host';
 
 const HIDE_CONTROLS_MS = 5000;
 const SEEK_COMMIT_MS = 700;
@@ -365,6 +366,7 @@ export class PlayerScreen extends Screen {
     window.clearTimeout(this.nextTimer);
     this.stopEngine();
     this.unwatchAudio();
+    keepScreenOn(false);
     // Release the hardware decoder right away; TVs only have one or two.
     this.player.pause();
     this.player.removeAttribute('src');
@@ -733,6 +735,7 @@ export class PlayerScreen extends Screen {
   // -------------------------------------------------------------------------
 
   private onPlaying(): void {
+    keepScreenOn(true);
     window.clearTimeout(this.startTimer);
     this.el.classList.remove('buffering', 'paused');
     this.setPlayButton('pause', 'Pause');
@@ -740,6 +743,7 @@ export class PlayerScreen extends Screen {
   }
 
   private onPause(): void {
+    keepScreenOn(false);
     this.el.classList.add('paused');
     this.setPlayButton('play', 'Play');
     this.showControls(true);
@@ -754,6 +758,7 @@ export class PlayerScreen extends Screen {
   }
 
   private onEnded(): void {
+    keepScreenOn(false);
     this.saveProgress();
     const next = this.queuedVideo(1);
     if (next) {

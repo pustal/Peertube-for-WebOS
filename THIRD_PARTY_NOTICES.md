@@ -12,8 +12,18 @@ file).
 | [Figtree](https://github.com/erikdkennedy/figtree) by The Figtree Project Authors, via [Fontsource](https://fontsource.org) | Body text font (`fonts/`) | SIL OFL 1.1 (`licenses/Figtree-OFL.txt`) |
 | [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) by The Bricolage Grotesque Project Authors, via [Fontsource](https://fontsource.org) | Heading font (`fonts/`) | SIL OFL 1.1 (`licenses/BricolageGrotesque-OFL.txt`) |
 
-The build tools (esbuild, TypeScript, @webos-tools/cli) are used to build the
-app and are not part of it.
+The Android app (`android/`) also ships these Android Jetpack libraries by
+Google (The Android Open Source Project), all under the Apache License 2.0
+(the same text as `licenses/hls.js-LICENSE.txt`):
+
+| Component | Use |
+|---|---|
+| [androidx.activity](https://developer.android.com/jetpack/androidx/releases/activity) | The app's screen, and the Back button and gesture |
+| [androidx.core](https://developer.android.com/jetpack/androidx/releases/core) | Full screen, links |
+| [androidx.webkit](https://developer.android.com/jetpack/androidx/releases/webkit) | Serves the bundled web app to the WebView |
+
+The build tools (esbuild, TypeScript, @webos-tools/cli, Gradle, the Android
+Gradle plugin, Kotlin) are used to build the apps and are not part of them.
 
 The app icon is an original drawing (`scripts/make-icons.py`); it is not the
 PeerTube logo. PeerTube for webOS is an unofficial client, not affiliated

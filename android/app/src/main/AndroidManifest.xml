@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PeerTube for Android TV, phones and tablets: one activity holding a WebView
+  with the web app (see MainActivity.kt).
+
+  Nothing here is required, so the app installs on any Android device: a
+  remote, a touch screen, a TV launcher or a portrait screen are all optional.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- The activity is landscape-only; don't let that hide it from portrait devices. -->
+    <uses-feature android:name="android.hardware.screen.landscape" android:required="false" />
+    <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
+
+    <application
+        android:allowBackup="true"
+        android:banner="@drawable/banner"
+        android:enableOnBackInvokedCallback="true"
+        tools:targetApi="33"
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.PeerTube">
+
+        <!--
+          configChanges: the WebView is kept as it is (no reload) when a
+          keyboard, remote or screen size changes.
+          Landscape: the app is laid out for a wide screen. Android 16 ignores
+          this on tablets and foldables, where the page then simply scales.
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <!-- Phones and tablets -->
+                <category android:name="android.intent.category.LAUNCHER" />
+                <!-- Android TV and Google TV launchers -->
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

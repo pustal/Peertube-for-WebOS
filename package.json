@@ -1,6 +1,6 @@
 {
   "name": "peertube-for-webos",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "An unofficial PeerTube client for LG webOS TVs, made for the remote and careful with the TV's limited storage.",
   "private": true,
   "type": "module",
@@ -21,7 +21,8 @@
     "tv:install": "node scripts/tv.mjs install",
     "tv:launch": "node scripts/tv.mjs launch",
     "tv:inspect": "node scripts/tv.mjs inspect",
-    "tv:deploy": "npm run package && npm run tv:install && npm run tv:launch"
+    "tv:deploy": "npm run package && npm run tv:install && npm run tv:launch",
+    "android": "npm run check && cd android && ./gradlew assembleRelease"
   },
   "devDependencies": {
     "@fontsource/bricolage-grotesque": "^5.3.0",

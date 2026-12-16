@@ -1,0 +1,197 @@
+package io.github.pustal.peertube
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.WindowManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebViewAssetLoader
+
+/**
+ * The whole app: a full-screen WebView showing the web app that also runs
+ * on webOS (built into ../dist and packed into the APK's assets).
+ *
+ * The page is served from https://appassets.androidplatform.net/ instead of
+ * file://, so it is an ordinary secure origin: storage, IndexedDB (the
+ * thumbnail cache) and requests to PeerTube instances behave as on a TV.
+ *
+ * Keys: a WebView hands the D-pad and OK to the page by itself. Back, the
+ * media keys and the colour keys it doesn't, so they are passed on here as
+ * the webOS key codes the page understands (see src/host.ts).
+ */
+class MainActivity : ComponentActivity() {
+
+    private lateinit var webView: WebView
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        goFullScreen()
+
+        // Inspect the page with chrome://inspect in debug builds.
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
+
+        val assets = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        webView = WebView(this).apply {
+            setBackgroundColor(BACKGROUND)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            // Videos start from the remote's OK, which isn't a "user gesture" to a WebView.
+            settings.mediaPlaybackRequiresUserGesture = false
+            // The page sizes itself from the viewport width (see index.html).
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            webViewClient = AppWebViewClient(assets)
+            addJavascriptInterface(HostBridge(this@MainActivity), "AndroidHost")
+        }
+        setContentView(webView)
+
+        // Back (the remote's button, the phone's gesture or button) goes to
+        // the page, which goes back a screen or asks before closing.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = sendKey(WEBOS_BACK)
+        })
+
+        if (savedInstanceState == null) webView.loadUrl(START_URL)
+        else webView.restoreState(savedInstanceState)
+        webView.requestFocus()
+    }
+
+    /** Hides the status and navigation bars; a swipe from an edge shows them for a moment. */
+    private fun goFullScreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) goFullScreen()
+    }
+
+    /**
+     * Passes the keys a WebView keeps to itself on to the page. Key-ups of
+     * those keys are swallowed too, so nothing else reacts to them.
+     *
+     * Lint's RestrictedApi warning here is a known false alarm: overriding
+     * Activity.dispatchKeyEvent is public API, androidx only marks its own
+     * internal override.
+     */
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val webOsCode = KEY_MAP[event.keyCode] ?: return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN) sendKey(webOsCode)
+        return true
+    }
+
+    /** Delivers a key to the page as a webOS key code (see src/host.ts). */
+    fun sendKey(webOsCode: Int) {
+        webView.evaluateJavascript("window.peertubeHost && window.peertubeHost.key($webOsCode)", null)
+    }
+
+    /** Keeps the screen on while a video plays (asked by the page). */
+    fun setKeepScreenOn(on: Boolean) {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    /** Opens a web page in the device's browser, if it has one. */
+    fun openInBrowser(url: String) {
+        val uri = url.toUri()
+        if (uri.scheme != "https" && uri.scheme != "http") return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: android.content.ActivityNotFoundException) {
+            // Many TVs have no browser; the page also shows the link as a QR code.
+        }
+    }
+
+    // The page learns it is hidden from these (it pauses the video and saves
+    // where it stopped, as on webOS).
+    override fun onPause() {
+        webView.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        webView.saveState(outState)
+    }
+
+    override fun onDestroy() {
+        webView.removeJavascriptInterface("AndroidHost")
+        webView.destroy()
+        super.onDestroy()
+    }
+
+    /**
+     * Serves the bundled app, and sends links to other sites to the
+     * browser instead of opening them inside the app.
+     */
+    private inner class AppWebViewClient(private val assets: WebViewAssetLoader) : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+            assets.shouldInterceptRequest(request.url)
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (request.url.host == APP_HOST) return false
+            openInBrowser(request.url.toString())
+            return true
+        }
+    }
+
+    private companion object {
+        /** WebViewAssetLoader's default host. */
+        const val APP_HOST = "appassets.androidplatform.net"
+        const val START_URL = "https://$APP_HOST/assets/index.html"
+        /** --bg in src/styles/app.css. */
+        const val BACKGROUND = 0xFF16120F.toInt()
+        /** The webOS Back key code (src/util/keys.ts). */
+        const val WEBOS_BACK = 461
+
+        /** Android key codes → the webOS key codes the page handles (src/util/keys.ts). */
+        val KEY_MAP: Map<Int, Int> = mapOf(
+            KeyEvent.KEYCODE_MEDIA_PLAY to 415,
+            KeyEvent.KEYCODE_MEDIA_PAUSE to 19,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to 179,
+            KeyEvent.KEYCODE_HEADSETHOOK to 179,
+            KeyEvent.KEYCODE_MEDIA_STOP to 413,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD to 417,
+            KeyEvent.KEYCODE_MEDIA_REWIND to 412,
+            KeyEvent.KEYCODE_CHANNEL_UP to 33,
+            KeyEvent.KEYCODE_CHANNEL_DOWN to 34,
+            KeyEvent.KEYCODE_PROG_RED to 403,
+            KeyEvent.KEYCODE_PROG_GREEN to 404,
+            KeyEvent.KEYCODE_PROG_YELLOW to 405,
+            KeyEvent.KEYCODE_PROG_BLUE to 406,
+            // Previous / Next in a playlist are Green / Blue in the player.
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS to 404,
+            KeyEvent.KEYCODE_MEDIA_NEXT to 406,
+        )
+    }
+}

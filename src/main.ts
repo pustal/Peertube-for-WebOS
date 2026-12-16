@@ -3,6 +3,9 @@
  *
  * Wires the router, sidebar, focus engine and image cache together, routes
  * remote-control keys, and decides between the setup screen and Home.
+ *
+ * The same page runs in the Android wrapper (android/): see host.ts for how
+ * it gets keys and closes the app there, and nav/touch.ts for phones.
  */
 import './polyfills';
 import { h } from './util/dom';
@@ -21,6 +24,8 @@ import { getSettings } from './settings';
 import { connectTo, onConnected, resume } from './session';
 import { messageOf } from './api/client';
 import { startUnreadTracking } from './unread';
+import { exitApp, listenToHost } from './host';
+import { initTouch } from './nav/touch';
 
 import { BrowseScreen } from './screens/browse';
 import { ChannelScreen } from './screens/channel';
@@ -45,6 +50,8 @@ const content = h('main', { class: 'content nav-zone' });
 appRoot.appendChild(sidebar.el);
 appRoot.appendChild(content);
 initFocus(appRoot);
+initTouch();
+listenToHost();
 onConnected((cfg) => sidebar.setInstanceName(cfg.instance.name));
 
 const router = new Router(content, {
@@ -122,8 +129,7 @@ async function askExit(): Promise<void> {
     title: 'Close PeerTube?', confirm: 'Close', cancel: 'Stay', safe: true,
   });
   exitPromptOpen = false;
-  // webOS closes the app; in a desktop browser this does nothing.
-  if (ok) window.close();
+  if (ok) exitApp();
 }
 
 function handleBack(): void {
