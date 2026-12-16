@@ -10,6 +10,18 @@ import type {
 } from './types';
 import { getSettings } from '../settings';
 
+/**
+ * Bumped whenever the account's playlists change from the TV (created,
+ * renamed, deleted, videos added, moved or removed), so screens that list
+ * them can tell they are out of date.
+ */
+let playlistsVersion = 0;
+
+/** See {@link playlistsVersion}. */
+export function playlistsChangeCount(): number {
+  return playlistsVersion;
+}
+
 /** A rating of a video by the user. */
 export type Rating = 'like' | 'dislike' | 'none';
 
@@ -148,16 +160,21 @@ export async function playlistsWith(videoId: number): Promise<Record<number, num
 
 /** Adds a video at the end of one of the account's playlists. */
 export async function addToPlaylist(playlistId: number, videoId: number): Promise<void> {
+  playlistsVersion += 1;
   await authed('POST', `/video-playlists/${playlistId}/videos`, { json: { videoId } });
 }
 
 /** Removes a video's entry from one of the account's playlists. */
 export async function removeFromPlaylist(playlistId: number, elementId: number): Promise<void> {
+  playlistsVersion += 1;
   await authed('DELETE', `/video-playlists/${playlistId}/videos/${elementId}`);
 }
 
-/** Privacy of a new playlist: PeerTube's ids. */
-export type PlaylistPrivacy = 1 | 3;
+/** Privacy of a playlist: PeerTube's ids (1 public, 2 unlisted, 3 private). */
+export type PlaylistPrivacy = 1 | 2 | 3;
+
+/** PeerTube's id for the "Watch later" playlist type. */
+const WATCH_LATER_TYPE = 2;
 
 /**
  * Creates a playlist on the account. A public one (1) must belong to a
@@ -166,13 +183,82 @@ export type PlaylistPrivacy = 1 | 3;
  * @returns the new playlist's id
  */
 export async function createPlaylist(name: string, privacy: PlaylistPrivacy): Promise<number> {
+  playlistsVersion += 1;
   const fields: Record<string, string> = { displayName: name, privacy: String(privacy) };
-  if (privacy === 1) {
-    const user = await currentUser();
-    const channel = (user.videoChannels || [])[0];
-    if (!channel) throw new Error('A public playlist needs a channel, and this account has none. Make it private instead.');
-    fields.videoChannelId = String(channel.id);
-  }
+  if (privacy === 1) fields.videoChannelId = String(await firstChannelId());
   const res = await authedJson<{ videoPlaylist: { id: number } }>('POST', '/video-playlists', { multipart: fields });
   return res.videoPlaylist.id;
+}
+
+/**
+ * The id of the account's first channel, which public playlists go to.
+ * @throws Error when the account has no channel
+ */
+async function firstChannelId(): Promise<number> {
+  const user = await currentUser();
+  const channel = (user.videoChannels || [])[0];
+  if (!channel) throw new Error('A public playlist needs a channel, and this account has none. Make it private or unlisted instead.');
+  return channel.id;
+}
+
+/** True for the account's "Watch later" playlist, which can't be renamed or deleted. */
+export function isWatchLater(playlist: VideoPlaylist): boolean {
+  return !!playlist.type && playlist.type.id === WATCH_LATER_TYPE;
+}
+
+/**
+ * Whether a playlist belongs to the account signed in on the current
+ * instance (and so can be edited from the TV).
+ */
+export async function isOwnPlaylist(playlist: VideoPlaylist): Promise<boolean> {
+  const owner = playlist.ownerAccount;
+  if (!owner) return false;
+  const user = await currentUser();
+  return owner.name === user.account.name && owner.host === user.account.host;
+}
+
+/**
+ * Renames a playlist and/or changes who can see it. A public playlist must
+ * belong to a channel: it keeps its own, or goes to the account's first.
+ */
+export async function updatePlaylist(playlist: VideoPlaylist, changes: { displayName?: string; privacy?: PlaylistPrivacy }): Promise<void> {
+  playlistsVersion += 1;
+  const fields: Record<string, string> = {};
+  if (changes.displayName !== undefined) fields.displayName = changes.displayName;
+  if (changes.privacy !== undefined) {
+    fields.privacy = String(changes.privacy);
+    if (changes.privacy === 1) {
+      fields.videoChannelId = String(playlist.videoChannel ? playlist.videoChannel.id : await firstChannelId());
+    }
+  }
+  await authed('PUT', `/video-playlists/${playlist.id}`, { multipart: fields });
+}
+
+/** Deletes one of the account's playlists. */
+export async function deletePlaylist(playlistId: number): Promise<void> {
+  playlistsVersion += 1;
+  await authed('DELETE', `/video-playlists/${playlistId}`);
+}
+
+/**
+ * A page of a playlist's entries, as the account sees them: with their
+ * ids and positions, and the unavailable ones too (video null), so that
+ * positions match the instance's.
+ */
+export function playlistElements(playlistId: number, page: Page): Promise<ResultList<PlaylistElement>> {
+  return authedJson<ResultList<PlaylistElement>>('GET', `/video-playlists/${playlistId}/videos`, {
+    query: { start: page.start, count: page.count },
+  });
+}
+
+/**
+ * Moves one entry of a playlist.
+ * @param from         its position (1-based)
+ * @param insertAfter  the position, before the move, it goes after (0 = the top)
+ */
+export async function movePlaylistElement(playlistId: number, from: number, insertAfter: number): Promise<void> {
+  playlistsVersion += 1;
+  await authed('POST', `/video-playlists/${playlistId}/videos/reorder`, {
+    json: { startPosition: from, insertAfterPosition: insertAfter, reorderLength: 1 },
+  });
 }

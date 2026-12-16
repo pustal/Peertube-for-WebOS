@@ -20,11 +20,13 @@ import { initImageCache } from './cache/imageCache';
 import { getSettings } from './settings';
 import { connectTo, onConnected, resume } from './session';
 import { messageOf } from './api/client';
+import { startUnreadTracking } from './unread';
 
 import { BrowseScreen } from './screens/browse';
 import { ChannelScreen } from './screens/channel';
 import { FollowingScreen } from './screens/following';
 import { HomeScreen } from './screens/home';
+import { NotificationsScreen } from './screens/notifications';
 import { PlayerScreen } from './screens/player';
 import { PlaylistScreen } from './screens/playlist';
 import { SearchScreen } from './screens/search';
@@ -88,6 +90,7 @@ async function switchInstance(url: string): Promise<void> {
 
 registerNavigation(router, {
   video: (video) => new VideoScreen(video),
+  videoComments: (video) => new VideoScreen(video, { showComments: true }),
   channel: (channel) => new ChannelScreen(channel),
   playlist: (playlist) => new PlaylistScreen(playlist),
   player: (opts) => new PlayerScreen(opts),
@@ -95,6 +98,7 @@ registerNavigation(router, {
   home: () => new HomeScreen(),
   search: () => new SearchScreen(),
   following: () => new FollowingScreen(),
+  notifications: () => new NotificationsScreen(),
   videos: () => new BrowseScreen('videos'),
   live: () => new BrowseScreen('live'),
   settings: () => new SettingsScreen({
@@ -183,5 +187,8 @@ async function start(): Promise<void> {
     showSetup(messageOf(err));
   }
 }
+
+// The badge on the sidebar's Notifications item.
+startUnreadTracking();
 
 start();

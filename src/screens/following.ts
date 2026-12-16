@@ -20,7 +20,7 @@ import { focusFirst, userActions } from '../nav/focus';
 import { messageOf } from '../api/client';
 import { followingFeed } from '../api/feed';
 import {
-  myPlaylists, subscribe, subscriptionVideos, subscriptions,
+  myPlaylists, playlistsChangeCount, subscribe, subscriptionVideos, subscriptions,
 } from '../api/account';
 import { isSignedIn, signedInAs } from '../api/auth';
 import { channelHandle } from '../api/peertube';
@@ -28,6 +28,9 @@ import type { Video, VideoChannel, VideoPlaylist } from '../api/types';
 import { asActor, followedChannels, unfollow } from '../following';
 
 export class FollowingScreen extends Screen {
+  /** The playlists change count when "Your playlists" was drawn. */
+  private readonly playlistsSeen = playlistsChangeCount();
+
   constructor() {
     super();
     this.section = 'following';
@@ -41,6 +44,15 @@ export class FollowingScreen extends Screen {
   override mount(): void {
     if (isSignedIn()) this.mountAccount();
     else this.mountLocal();
+  }
+
+  /** Playlists edited, made or deleted meanwhile: draw the section again. */
+  override onShow(): void {
+    if (!isSignedIn() || playlistsChangeCount() === this.playlistsSeen || !this.router) return;
+    const router = this.router;
+    window.setTimeout(() => {
+      if (!this.destroyed && router.top === this) router.replaceTop(new FollowingScreen());
+    }, 0);
   }
 
   /** The account's subscriptions, playlists and feed. */

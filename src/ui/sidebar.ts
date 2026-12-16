@@ -2,6 +2,9 @@
  * Left navigation rail. Collapsed to icons; widens to show labels while the
  * highlight is inside it.
  *
+ * Notifications is only there when signed in on the current instance, with
+ * the number of unread ones on it (see unread.ts).
+ *
  * Under the sections it holds a tab for every saved instance (see
  * instances.ts): its logo (or initial), a dot when signed in there, and
  * "Add instance" at the end. Choosing a tab switches to that instance.
@@ -18,11 +21,13 @@ import {
 } from '../instances';
 import { isSignedIn, onSessionChange, signedInAs } from '../api/auth';
 import { getSettings, onSettingsChange } from '../settings';
+import { onUnreadChange, unreadCount } from '../unread';
 
 const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; icon: IconName }> = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'search', label: 'Search', icon: 'search' },
   { id: 'following', label: 'Following', icon: 'heart' },
+  { id: 'notifications', label: 'Notifications', icon: 'bell' },
   { id: 'videos', label: 'Videos', icon: 'grid' },
   { id: 'live', label: 'Live', icon: 'live' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
@@ -42,15 +47,18 @@ export class Sidebar {
   private readonly instanceLabel: HTMLElement;
   private readonly tabs: HTMLElement;
   private readonly actions: SidebarActions;
+  /** The unread count on the Notifications item. */
+  private readonly badge: HTMLElement;
 
   constructor(actions: SidebarActions) {
     this.actions = actions;
+    this.badge = h('span', { class: 'nav-badge' });
     const list = SECTIONS.map((s) => {
       const item = h('div', {
         class: 'nav-item focusable',
         dataset: { section: s.id },
         onSelect: () => openSection(s.id),
-      }, [icon(s.icon), h('span', { class: 'nav-label' }, s.label)]);
+      }, [icon(s.icon), h('span', { class: 'nav-label' }, s.label), s.id === 'notifications' ? this.badge : null]);
       this.items.set(s.id, item);
       return item;
     });
@@ -68,13 +76,32 @@ export class Sidebar {
     onFocusChange((el) => {
       this.el.classList.toggle('expanded', this.el.contains(el));
     });
-    const redraw = (): void => this.renderTabs();
+    const redraw = (): void => {
+      this.renderTabs();
+      this.renderNotifications();
+    };
     onInstancesChange(redraw);
     onSessionChange(redraw);
     onSettingsChange((next, prev) => {
       if (next.instanceUrl !== prev.instanceUrl) redraw();
     });
-    this.renderTabs();
+    onUnreadChange(() => this.renderNotifications());
+    redraw();
+  }
+
+  /**
+   * Shows Notifications only when signed in on the current instance, with
+   * the unread count (99+ past 99).
+   */
+  private renderNotifications(): void {
+    const item = this.items.get('notifications');
+    if (!item) return;
+    const signedIn = isSignedIn();
+    // Hidden items can't take the highlight (the focus engine skips them).
+    item.style.display = signedIn ? '' : 'none';
+    const n = signedIn ? unreadCount() : 0;
+    this.badge.textContent = n > 99 ? '99+' : String(n);
+    this.badge.style.display = n > 0 ? '' : 'none';
   }
 
   /** Shows the instance's name under the logo. */

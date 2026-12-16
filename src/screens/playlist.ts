@@ -5,6 +5,10 @@
  * Play all and Shuffle hand the player a queue (see screens/player.ts): it
  * goes on to the next video by itself, with Previous and Next in its
  * controls. Up to QUEUE_LIMIT videos are queued.
+ *
+ * On the account's own playlists, Edit opens screens/playlistEdit.ts; the
+ * page is redrawn with the changes when coming back (or closed, when the
+ * playlist was deleted).
  */
 import { Screen } from '../ui/router';
 import { h, icon } from '../util/dom';
@@ -16,8 +20,9 @@ import { focusFirst } from '../nav/focus';
 import { playlistVideos } from '../api/peertube';
 import { playlistThumbnailUrl } from '../api/media';
 import { ApiError, messageOf } from '../api/client';
-import { ownPlaylistVideos } from '../api/account';
+import { isOwnPlaylist, ownPlaylistVideos } from '../api/account';
 import { isSignedIn } from '../api/auth';
+import { PlaylistEditScreen, type PlaylistEditResult } from './playlistEdit';
 import type { Video, VideoPlaylist } from '../api/types';
 import { countLabel, markdownToText, timeAgo } from '../util/format';
 
@@ -35,6 +40,8 @@ export class PlaylistScreen extends Screen {
   private busy = false;
   /** The playlist is only visible to the signed-in account (asked with it). */
   private own = false;
+  /** What editing changed, applied when this page shows again. */
+  private edited: PlaylistEditResult | null = null;
 
   constructor(playlist: VideoPlaylist) {
     super();
@@ -73,6 +80,44 @@ export class PlaylistScreen extends Screen {
       autofocus: false,
     });
     this.el.appendChild(this.grid.el);
+  }
+
+  /** Adds Edit when the playlist belongs to the signed-in account. */
+  override async mount(): Promise<void> {
+    if (!isSignedIn()) return;
+    let mine = false;
+    try {
+      mine = await isOwnPlaylist(this.playlist);
+    } catch (e) {
+      return; // no Edit button; everything else works
+    }
+    if (!mine || this.destroyed) return;
+    this.actions.appendChild(h('div', {
+      class: 'button ghost focusable',
+      onSelect: () => this.editNow(),
+    }, [icon('edit'), 'Edit']));
+  }
+
+  /** Opens the edit screen; its result is applied in onShow. */
+  editNow(): void {
+    if (!this.router) return;
+    this.router.push(new PlaylistEditScreen(this.playlist, (result) => {
+      this.edited = result;
+    }));
+  }
+
+  /** Back from editing: redraw with the changes, or leave a deleted playlist. */
+  override onShow(): void {
+    const result = this.edited;
+    this.edited = null;
+    if (!result || !this.router) return;
+    const router = this.router;
+    // Not from inside the router's own back(): on the next tick.
+    window.setTimeout(() => {
+      if (this.destroyed || router.top !== this) return;
+      if (result.kind === 'deleted') router.back();
+      else router.replaceTop(new PlaylistScreen(result.playlist));
+    }, 0);
   }
 
   /**

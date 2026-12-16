@@ -207,6 +207,10 @@ export interface VideoPlaylist {
   videoChannel?: ActorSummary | null;
   isLocal?: boolean;
   updatedAt?: string;
+  /** 1 public, 2 unlisted, 3 private. */
+  privacy?: Constant<number>;
+  /** 1 a regular playlist, 2 the account's "Watch later". */
+  type?: Constant<number>;
 }
 
 /** One entry of a playlist. The video is null when it was removed or is private. */

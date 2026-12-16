@@ -42,6 +42,22 @@ export type HlsEngineChoice = 'hlsjs' | 'native';
 /** Where Search looks: the current instance, or all of PeerTube (Sepia Search). */
 export type SearchScope = 'instance' | 'everywhere';
 
+/** Languages offered for subtitles, and used to name audio tracks. */
+export const LANGUAGES: ReadonlyArray<{ code: string; label: string }> = [
+  { code: 'en', label: 'English' },
+  { code: 'fr', label: 'French' },
+  { code: 'de', label: 'German' },
+  { code: 'es', label: 'Spanish' },
+  { code: 'it', label: 'Italian' },
+  { code: 'pt', label: 'Portuguese' },
+  { code: 'nl', label: 'Dutch' },
+  { code: 'pl', label: 'Polish' },
+  { code: 'sv', label: 'Swedish' },
+  { code: 'ru', label: 'Russian' },
+  { code: 'ja', label: 'Japanese' },
+  { code: 'zh', label: 'Chinese' },
+];
+
 /** Every setting. */
 export interface Settings {
   /** Base URL of the PeerTube instance, e.g. "https://framatube.org". */
@@ -65,6 +81,11 @@ export interface Settings {
   hlsEngine: HlsEngineChoice;
   /** Show seek preview frames in the player when the instance has them. */
   seekPreview: boolean;
+  /**
+   * Audio language picked last in the player's Audio menu ('' = each
+   * video's default track). Used for videos with several audio tracks.
+   */
+  audioLanguage: string;
 }
 
 /** Default values for every setting. */
@@ -80,6 +101,7 @@ export const DEFAULTS: Readonly<Settings> = {
   searchScope: 'instance',
   seekPreview: true,
   hlsEngine: 'hlsjs',
+  audioLanguage: '',
 };
 
 let current: Settings = load();

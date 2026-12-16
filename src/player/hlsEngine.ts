@@ -10,6 +10,7 @@
  * Buffers are kept small, as TVs have little memory.
  */
 import Hls, { type ErrorData, type Level } from 'hls.js';
+import { preferredTrack, trackLabel, type AudioChoice } from './audioTracks';
 
 /** True when hls.js can run here (Media Source Extensions are available). */
 export function hlsJsSupported(): boolean {
@@ -28,6 +29,10 @@ export interface HlsEngineOptions {
   maxHeight: number;
   /** Runs once when the stream can't be played (after one recovery attempt). */
   onFatal: (message: string) => void;
+  /** Audio language to switch to when the stream has a track in it ('' = its default). */
+  audioLanguage?: string;
+  /** Runs when the stream's audio tracks are known (or change). */
+  onAudioTracks?: (tracks: AudioChoice[]) => void;
 }
 
 export class HlsEngine {
@@ -58,6 +63,7 @@ export class HlsEngine {
     });
     this.hls = hls;
     hls.on(Hls.Events.MANIFEST_PARSED, () => this.applyMaxHeight());
+    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => this.onAudioTracks());
     hls.on(Hls.Events.ERROR, (_event, data) => this.onError(data));
     hls.loadSource(url);
     hls.attachMedia(video);
@@ -97,6 +103,32 @@ export class HlsEngine {
       if (lowest < 0 || l.height < hls.levels[lowest].height) lowest = i;
     });
     hls.autoLevelCapping = best >= 0 ? best : lowest;
+  }
+
+  /** The stream's audio tracks (one or none for most PeerTube videos). */
+  audioTracks(): AudioChoice[] {
+    const tracks = this.hls ? this.hls.audioTracks : [];
+    return tracks.map((t, i) => ({ index: i, label: trackLabel(t.name, t.lang || '', i), lang: t.lang || '' }));
+  }
+
+  /** The index of the audio track playing (-1 when unknown). */
+  currentAudio(): number {
+    return this.hls ? this.hls.audioTrack : -1;
+  }
+
+  /** Switches to another audio track; playback carries on where it is. */
+  setAudio(index: number): void {
+    if (this.hls && index >= 0 && index < this.hls.audioTracks.length) this.hls.audioTrack = index;
+  }
+
+  /** Tracks known: pick the preferred language once, then tell the player. */
+  private onAudioTracks(): void {
+    const tracks = this.audioTracks();
+    const wanted = preferredTrack(tracks, this.opts.audioLanguage || '');
+    if (wanted >= 0 && wanted !== this.currentAudio()) this.setAudio(wanted);
+    // Only once: later updates must not undo a choice made in the menu.
+    this.opts.audioLanguage = '';
+    if (this.opts.onAudioTracks) this.opts.onAudioTracks(tracks);
   }
 
   /** Recovers from a decoding error once; anything else fatal gives up. */

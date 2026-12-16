@@ -7,12 +7,14 @@ import type { ActorSummary, Video, VideoPlaylist } from '../api/types';
 import type { Router, Screen } from './router';
 
 /** Sidebar sections. */
-export type SectionId = 'home' | 'search' | 'following' | 'videos' | 'live' | 'settings';
+export type SectionId = 'home' | 'search' | 'following' | 'notifications' | 'videos' | 'live' | 'settings';
 
 /** What each kind of detail screen is opened with. */
 export interface Routes {
   /** The video page. */
   video: Video;
+  /** The video page with its comments open (from a comment notification). */
+  videoComments: Video;
   /** A channel page. */
   channel: ActorSummary;
   /** A playlist page. */

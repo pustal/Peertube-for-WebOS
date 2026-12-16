@@ -9,7 +9,7 @@ import {
 } from '../ui/overlay';
 import { showLink } from '../ui/linkDialog';
 import {
-  CACHE_BUDGETS_MB, QUALITY_CHOICES, getSettings, updateSettings, type Settings,
+  CACHE_BUDGETS_MB, LANGUAGES, QUALITY_CHOICES, getSettings, updateSettings, type Settings,
 } from '../settings';
 import { cacheStats, clearImageCache, setCacheBudget } from '../cache/imageCache';
 import { clearHistory, historySize } from '../history';
@@ -30,21 +30,8 @@ export const PROJECT_URL = 'https://github.com/pustal/Peertube-for-WebOS';
 export const KOFI_URL = 'https://ko-fi.com/pustal';
 
 /** Subtitle languages offered (PeerTube uses these codes). */
-const SUBTITLE_LANGUAGES: ReadonlyArray<Option<string>> = [
-  { label: 'Off', value: '' },
-  { label: 'English', value: 'en' },
-  { label: 'French', value: 'fr' },
-  { label: 'German', value: 'de' },
-  { label: 'Spanish', value: 'es' },
-  { label: 'Italian', value: 'it' },
-  { label: 'Portuguese', value: 'pt' },
-  { label: 'Dutch', value: 'nl' },
-  { label: 'Polish', value: 'pl' },
-  { label: 'Swedish', value: 'sv' },
-  { label: 'Russian', value: 'ru' },
-  { label: 'Japanese', value: 'ja' },
-  { label: 'Chinese', value: 'zh' },
-];
+const SUBTITLE_LANGUAGES: ReadonlyArray<Option<string>> = [{ label: 'Off', value: '' }]
+  .concat(LANGUAGES.map((l) => ({ label: l.label, value: l.code })));
 
 /** Keys of settings whose values can be offered in a choice menu. */
 type ChoiceKey = { [K in keyof Settings]: Settings[K] extends string | number | boolean ? K : never }[keyof Settings];

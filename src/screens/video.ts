@@ -40,11 +40,17 @@ export class VideoScreen extends Screen {
   private readonly backdrop: HTMLImageElement;
   private readonly body: HTMLElement;
   private actions: HTMLElement;
+  /** Open the comments once the video is loaded (from a comment notification). */
+  private showComments: boolean;
 
-  /** @param video  at least what a card knows; shown while the rest loads */
-  constructor(video: Video) {
+  /**
+   * @param video  at least what a card knows; shown while the rest loads
+   * @param opts.showComments  open the comments panel as soon as it can be
+   */
+  constructor(video: Video, opts?: { showComments?: boolean }) {
     super();
     this.preview = video;
+    this.showComments = !!(opts && opts.showComments);
     this.el.classList.add('screen-detail', 'screen-video');
     this.el.setAttribute('data-scroll-top', '0.1');
     this.backdrop = h('img', { class: 'detail-backdrop-img', alt: '' });
@@ -62,6 +68,11 @@ export class VideoScreen extends Screen {
       this.base = found.base;
       if (this.destroyed) return;
       this.render(this.details);
+      if (this.showComments) {
+        this.showComments = false;
+        if (!commentsOpen(this.details)) toast('Comments are turned off for this video.');
+        else if (this.isTop()) openComments(this.details, this.base);
+      }
     } catch (err: unknown) {
       if (this.destroyed) return;
       clear(this.actions);

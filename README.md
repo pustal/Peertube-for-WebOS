@@ -10,7 +10,7 @@ It was inspired by the Android clients [PeerIcheTV](https://github.com/alex-rek/
 
 If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 
-> **Version 1.0.** See [Ideas](#ideas) for what could come next.
+> **Version 1.1.**
 
 ## Screenshots
 
@@ -41,6 +41,7 @@ If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 - **Player**:
   - Plays PeerTube's adaptive HLS stream with [hls.js](https://github.com/video-dev/hls.js), which loads only the part of the video around the playback position: jumping into the middle of a long video, or resuming one, takes a couple of seconds. The TV's own HLS player (Settings → Streaming player) and the MP4 files are fallbacks; if a stream doesn't play, or a jump doesn't land, the player moves on to the next one by itself, keeping the position.
   - **Quality** (automatic, a cap such as 720p, the TV's own player, or an MP4 file) and **Speed** menus, and **Subtitles** (turned on by themselves in your language, if set).
+  - **Audio**, for streams with more than one audio track (other languages, commentary). The language you pick is kept for the next videos. PeerTube itself keeps one audio track per upload today, so the button only shows up when a stream really has several.
   - **Seek previews**: frames above the timeline while seeking, from the instance's storyboards (PeerTube 6 and newer), kept in memory only.
   - Left/Right seek (presses add up, then jump once), Channel Up/Down a minute, the media keys, Red to start over, Yellow to play/pause.
   - When playing a playlist, **Previous** and **Next** (or Green and Blue), the position in the list at the top, and the next video starts by itself a few seconds after one ends.
@@ -50,6 +51,8 @@ If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 - **Account** (optional, Settings → Account → Sign in): sign in to the instance with your username and password (and two-factor code, if your account uses one). Then:
   - **Subscribe** on channel pages instead of Follow; **Following** shows your subscriptions, your playlists (with Watch later) and the newest videos of your subscriptions, and Home's "From channels you follow" includes them. Channels followed on the TV before signing in can be moved to your account with one button.
   - **Like**, **Dislike**, **Watch later** and **Save** (add to, or remove from, any of your playlists, or make a new one, private or public) on video pages.
+  - **Notifications** in the sidebar, with the number of unread ones (checked every 5 minutes while the app is open): new videos and lives from your subscriptions, comments on your videos, mentions and replies, new followers, and news about your uploads. OK opens the video (or its comments) and marks it read; **Mark all as read** and **Unread only** are at the top.
+  - **Edit** on your own playlists: rename them, choose who can see them (private, unlisted or public), delete them, and reorder or remove their videos. OK picks a video up, Up and Down carry it (Channel Up and Down five places at a time), OK puts it down and Back puts it back. Watch later can be reordered and trimmed too.
   - What you watch goes into your account's watch history (if it is on), and **Resume** and **Continue watching** use your account's position, so you can stop on your phone and carry on on the TV, and the other way round.
 
   Only the access tokens the instance hands back are kept on the TV, never the password; Sign out revokes them. Every instance tab has its own sign-in.
@@ -82,7 +85,7 @@ and install **PeerTube** from the list.
 Download the `.ipk` from the [releases](https://github.com/pustal/Peertube-for-WebOS/releases) and install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or with the CLI:
 
 ```sh
-npx ares-install -d tv io.github.pustal.peertube_1.0.0_all.ipk
+npx ares-install -d tv io.github.pustal.peertube_1.1.0_all.ipk
 ```
 
 The app needs webOS 4 (2018) or newer.
@@ -119,27 +122,22 @@ The icons are drawn by `npm run icons` (needs Python and Pillow).
 ```
 src/
   main.ts            start-up, keys, screen wiring
-  api/               PeerTube REST API (types, client, endpoints, sign-in and account, comments, Sepia Search, following feed, instance directory, image URLs)
+  api/               PeerTube REST API (types, client, endpoints, sign-in and account, notifications, comments, Sepia Search, following feed, instance directory, image URLs)
   cache/             bounded thumbnail cache
   nav/               spatial navigation for the remote
-  player/            choosing what to play (hls.js, the TV's HLS or files), seek previews
-  screens/           setup, home, search, following, browse, video, channel, playlist, player, settings
+  player/            choosing what to play (hls.js, the TV's HLS or files), audio tracks, seek previews
+  screens/           setup, home, search, following, notifications, browse, video, channel, playlist (and editing it), player, settings
   ui/                router, sidebar, cards, rows, grids, dialogs
   util/              DOM helpers, keys, formatting
   following.ts       followed channels (on the TV)
   instances.ts       saved instances (the sidebar's tabs)
   history.ts         watch progress (on the TV)
+  unread.ts          the unread notifications count (the sidebar's badge)
   session.ts         the chosen instance
   settings.ts        user settings
 ```
 
 The app is TypeScript in strict mode, without a UI framework (TVs have slow CPUs and little RAM). esbuild bundles it down to Chromium 53.
-
-## Ideas
-
-- Notifications (new videos, replies) for signed-in accounts
-- Reordering and renaming your playlists from the TV
-- A choice of audio track for videos that have several
 
 ## Licence
 

@@ -31,7 +31,7 @@ import { chooseOption, toast } from '../ui/overlay';
 import { actorName } from '../ui/cards';
 import { KEY, isBack } from '../util/keys';
 import { formatDuration } from '../util/format';
-import { getSettings } from '../settings';
+import { getSettings, updateSettings } from '../settings';
 import {
   absolute, getCaptions, instanceUrl, reportView, resolveVideo,
 } from '../api/peertube';
@@ -45,6 +45,9 @@ import {
   allSources, buildSources, canPlayHlsNatively, type Capabilities, type Source,
 } from '../player/sources';
 import { HlsEngine, hlsJsSupported } from '../player/hlsEngine';
+import {
+  nativeCurrent, nativeTracks, preferredTrack, setNativeTrack, watchNativeTracks, type AudioChoice,
+} from '../player/audioTracks';
 import { recordProgress } from '../history';
 
 const HIDE_CONTROLS_MS = 5000;
@@ -100,6 +103,8 @@ export class PlayerScreen extends Screen {
   /** Language id of the subtitles on screen ('' = off). */
   private subtitleChoice = '';
   private subtitleUrl: string | null = null;
+  /** Stops listening to the TV player's audio tracks (native playback only). */
+  private unwatchAudio: () => void = () => undefined;
 
   /** Seconds watched since the last save (only normal playback counts). */
   private unsaved = 0;
@@ -128,6 +133,8 @@ export class PlayerScreen extends Screen {
   private readonly timeNow: HTMLElement;
   private readonly timeEnd: HTMLElement;
   private readonly playButton: HTMLElement;
+  /** Audio: only shown when the stream has more than one track. */
+  private readonly audioButton: HTMLElement;
   private readonly captionsButton: HTMLElement;
   private readonly onVisibility: () => void;
 
@@ -166,6 +173,8 @@ export class PlayerScreen extends Screen {
     this.playButton = this.ctrl('play', 'Play', () => this.togglePlay(), 'yellow');
     this.captionsButton = this.ctrl('captions', 'Subtitles', () => this.pickSubtitles());
     this.captionsButton.style.display = 'none';
+    this.audioButton = this.ctrl('audio', 'Audio', () => this.pickAudio());
+    this.audioButton.style.display = 'none';
     const live = this.video.isLive;
     const controlsRow = h('div', { class: 'controls-row nav-group', 'data-no-memory': true }, [
       live ? null : this.ctrl('restart', 'Start over', () => this.seekTo(0), 'red'),
@@ -173,6 +182,7 @@ export class PlayerScreen extends Screen {
       this.playButton,
       live ? null : this.ctrl('fwd30', 'Forward', () => this.seekBy(getSettings().skipForward)),
       this.captionsButton,
+      this.audioButton,
       this.ctrl('quality', 'Quality', () => this.pickSource()),
       live ? null : this.ctrl('speed', 'Speed', () => this.pickSpeed()),
       this.queue ? this.queueCtrl('prev', 'Previous', -1, 'green') : null,
@@ -354,6 +364,7 @@ export class PlayerScreen extends Screen {
     window.clearTimeout(this.verifyTimer);
     window.clearTimeout(this.nextTimer);
     this.stopEngine();
+    this.unwatchAudio();
     // Release the hardware decoder right away; TVs only have one or two.
     this.player.pause();
     this.player.removeAttribute('src');
@@ -386,6 +397,8 @@ export class PlayerScreen extends Screen {
 
     const v = this.player;
     this.stopEngine();
+    this.unwatchAudio();
+    this.audioButton.style.display = 'none';
     const start = this.video.isLive ? 0 : Math.max(0, at);
     if (source.kind === 'hlsjs') {
       // hls.js starts loading at the position itself: no seek needed.
@@ -396,9 +409,12 @@ export class PlayerScreen extends Screen {
           console.warn('hls.js:', message);
           this.onError();
         },
+        audioLanguage: getSettings().audioLanguage,
+        onAudioTracks: () => this.drawAudioButton(),
       });
     } else {
       v.src = source.url;
+      this.watchNativeAudio();
       if (start > 0) {
         const seekWhenReady = (): void => {
           v.removeEventListener('loadedmetadata', seekWhenReady);
@@ -482,6 +498,63 @@ export class PlayerScreen extends Screen {
       selected: this.player.playbackRate,
     });
     if (rate !== undefined) this.player.playbackRate = rate;
+  }
+
+  // -------------------------------------------------------------------------
+  // Audio tracks
+  // -------------------------------------------------------------------------
+
+  /** The audio tracks of what is playing, from hls.js or the TV's player. */
+  private audioTracks(): AudioChoice[] {
+    return this.engine ? this.engine.audioTracks() : nativeTracks(this.player);
+  }
+
+  /** Shows Audio only when there is a choice to make. */
+  private drawAudioButton(): void {
+    if (this.destroyed) return;
+    this.audioButton.style.display = this.audioTracks().length > 1 ? '' : 'none';
+  }
+
+  /**
+   * With the TV's own player: follows its track list, and switches once to
+   * the preferred language when the tracks first show up.
+   */
+  private watchNativeAudio(): void {
+    let applied = false;
+    const update = (): void => {
+      if (this.destroyed) return;
+      const tracks = nativeTracks(this.player);
+      if (!applied && tracks.length > 1) {
+        applied = true;
+        const wanted = preferredTrack(tracks, getSettings().audioLanguage);
+        if (wanted >= 0) setNativeTrack(this.player, wanted);
+      }
+      this.drawAudioButton();
+    };
+    this.unwatchAudio = watchNativeTracks(this.player, update);
+    this.player.addEventListener('loadedmetadata', update);
+    const stopMeta = this.unwatchAudio;
+    this.unwatchAudio = () => {
+      stopMeta();
+      this.player.removeEventListener('loadedmetadata', update);
+    };
+  }
+
+  /** The Audio menu. The language picked is kept for the next videos. */
+  private async pickAudio(): Promise<void> {
+    const tracks = this.audioTracks();
+    if (tracks.length < 2) return;
+    const current = this.engine ? this.engine.currentAudio() : nativeCurrent(this.player);
+    const index = await chooseOption<number>({
+      title: 'Audio',
+      options: tracks.map((t) => ({ label: t.label, value: t.index })),
+      selected: current,
+    });
+    if (index === undefined || index === current || this.destroyed) return;
+    if (this.engine) this.engine.setAudio(index);
+    else setNativeTrack(this.player, index);
+    const chosen = tracks.filter((t) => t.index === index)[0];
+    if (chosen) updateSettings({ audioLanguage: chosen.lang });
   }
 
   // -------------------------------------------------------------------------
