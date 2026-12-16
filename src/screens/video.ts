@@ -10,7 +10,7 @@ import { openItem } from '../ui/navigate';
 import { openModal } from '../ui/overlay';
 import { focusFirst } from '../nav/focus';
 import { bindImage } from '../cache/imageCache';
-import { channelHandle, channelVideos, getVideo } from '../api/peertube';
+import { channelVideosAnywhere, instanceUrl, resolveVideo } from '../api/peertube';
 import { thumbnailUrl } from '../api/media';
 import { messageOf } from '../api/client';
 import type { Video, VideoDetails } from '../api/types';
@@ -25,6 +25,8 @@ const LONG_DESCRIPTION = 420;
 export class VideoScreen extends Screen {
   private readonly preview: Video;
   private details: VideoDetails | null = null;
+  /** The instance the video was loaded from (another one for Sepia Search results). */
+  private base = instanceUrl();
   private readonly backdrop: HTMLImageElement;
   private readonly body: HTMLElement;
   private actions: HTMLElement;
@@ -45,7 +47,9 @@ export class VideoScreen extends Screen {
 
   override async mount(): Promise<void> {
     try {
-      this.details = await getVideo(this.preview.uuid);
+      const found = await resolveVideo(this.preview);
+      this.details = found.video;
+      this.base = found.base;
       if (this.destroyed) return;
       this.render(this.details);
     } catch (err: unknown) {
@@ -112,12 +116,11 @@ export class VideoScreen extends Screen {
       h('div', { class: 'chip-list nav-group' }, [channelChip(v.channel)]),
     ]));
 
-    const handle = channelHandle(v.channel);
     const more = createRow<Video>({
       title: `More from ${actorName(v.channel)}`,
       kind: 'video',
       render: (x) => videoCard(x),
-      load: () => channelVideos(handle, '-publishedAt', { start: 0, count: 20 })
+      load: () => channelVideosAnywhere(v.channel, '-publishedAt', { start: 0, count: 20 }, this.base)
         .then((r) => r.data.filter((x) => x.uuid !== v.uuid)),
     });
     this.body.appendChild(more.el);
@@ -141,13 +144,13 @@ export class VideoScreen extends Screen {
       this.actions.appendChild(h('div', {
         class: 'button primary focusable',
         'data-autofocus': true,
-        onSelect: () => openItem('player', { video: v, start: resume }),
+        onSelect: () => openItem('player', { video: v, start: resume, base: this.base }),
       }, [icon('play'), `Resume from ${formatDuration(resume)}`]));
     }
     this.actions.appendChild(h('div', {
       class: 'button' + (resume ? ' ghost' : ' primary') + ' focusable',
       'data-autofocus': resume ? null : true,
-      onSelect: () => openItem('player', { video: v, start: 0 }),
+      onSelect: () => openItem('player', { video: v, start: 0, base: this.base }),
     }, [icon(resume ? 'restart' : 'play'), resume ? 'Play from start' : (v.isLive ? 'Watch live' : 'Play')]));
     for (const e of extras) this.actions.appendChild(e);
     if (this.isTop()) focusFirst(this.actions);

@@ -50,6 +50,8 @@ export interface Video {
   id: number;
   uuid: string;
   shortUUID?: string;
+  /** The watch page on the video's own instance (tells where it lives). */
+  url?: string;
   name: string;
   /** Up to ~250 characters of the description, in Markdown. */
   truncatedDescription?: string | null;
@@ -125,6 +127,21 @@ export interface VideoCaption {
   fileUrl?: string;
   /** Made by PeerTube's speech recognition. */
   automaticallyGenerated?: boolean;
+}
+
+/** A seek-preview sprite sheet (GET /api/v1/videos/{id}/storyboards, PeerTube 6+). */
+export interface Storyboard {
+  /** Absolute URL of the sprite sheet image. */
+  fileUrl?: string;
+  /** Relative to the instance that answered. */
+  storyboardPath: string;
+  totalWidth: number;
+  totalHeight: number;
+  /** Size of one frame in the sheet, in pixels. */
+  spriteWidth: number;
+  spriteHeight: number;
+  /** Seconds of video per frame. */
+  spriteDuration: number;
 }
 
 /** A channel (GET /api/v1/video-channels/{handle}, or in search results). */

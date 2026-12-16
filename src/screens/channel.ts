@@ -1,41 +1,66 @@
 /**
- * Channel page: banner, avatar, name, followers and description, then the
- * channel's videos in a grid with a sort toolbar.
+ * Channel page: banner, avatar, name, followers and description, a Follow
+ * button, then the channel's videos in a grid with a sort toolbar.
+ *
+ * The channel is loaded from the current instance when it knows it, else
+ * from the channel's own instance (e.g. a Sepia Search result); its videos
+ * then come from the same place.
  */
 import { Screen } from '../ui/router';
 import { h, icon } from '../util/dom';
 import { Grid } from '../ui/grid';
+import { toast } from '../ui/overlay';
 import { actorName, lazyImage, videoCard } from '../ui/cards';
 import { focusFirst } from '../nav/focus';
 import { bindImage } from '../cache/imageCache';
 import {
-  SORT_LABELS, channelHandle, channelVideos, getChannel, type VideoSort,
+  SORT_LABELS, channelVideosAnywhere, instanceUrl, resolveChannel, type VideoSort,
 } from '../api/peertube';
 import { avatarUrl, bannerUrl } from '../api/media';
 import type { ActorSummary, Video, VideoChannel } from '../api/types';
 import { countLabel, markdownToText, shortCount } from '../util/format';
+import {
+  MAX_CHANNELS, follow, isFollowing, unfollow,
+} from '../following';
 
 const SORTS: VideoSort[] = ['-publishedAt', '-views', '-likes'];
 
 export class ChannelScreen extends Screen {
-  private readonly handle: string;
+  /** What is known of the channel (the full channel once loaded). */
+  private channel: ActorSummary | VideoChannel;
+  /** Resolves with the instance to ask for the channel's videos. */
+  private readonly located: Promise<string>;
   private sort: VideoSort = '-publishedAt';
   private readonly grid: Grid<Video>;
   private readonly header: HTMLElement;
   private readonly backdrop: HTMLImageElement;
   private readonly countEl: HTMLElement;
+  private readonly followButton: HTMLElement;
   private readonly sortButtons = new Map<VideoSort, HTMLElement>();
 
   /** @param channel  at least the channel's name and host */
   constructor(channel: ActorSummary) {
     super();
-    this.handle = channelHandle(channel);
+    this.channel = channel;
     this.el.classList.add('screen-channel');
     this.backdrop = h('img', { class: 'detail-backdrop-img', alt: '' });
     this.header = h('div', { class: 'entity-header' });
     this.countEl = h('span', { class: 'page-count' });
     this.renderHeader(channel);
 
+    // Where the channel lives; a failure falls back to the current instance,
+    // whose error the grid then shows.
+    this.located = resolveChannel(channel).then((found) => {
+      this.channel = found.channel;
+      if (!this.destroyed) this.renderHeader(found.channel);
+      return found.base;
+    }, (err: unknown) => {
+      console.warn('channel details failed', err);
+      return instanceUrl();
+    });
+
+    this.followButton = h('div', { class: 'button primary focusable', onSelect: () => this.toggleFollow() });
+    this.updateFollowButton();
     for (const sort of SORTS) {
       this.sortButtons.set(sort, h('div', {
         class: 'button ghost toggle focusable' + (sort === this.sort ? ' on' : ''),
@@ -45,7 +70,7 @@ export class ChannelScreen extends Screen {
     this.grid = new Grid<Video>({
       kind: 'video',
       render: (v) => videoCard(v),
-      fetchPage: (start, count) => channelVideos(this.handle, this.sort, { start, count }),
+      fetchPage: (start, count) => this.located.then((base) => channelVideosAnywhere(this.channel, this.sort, { start, count }, base)),
       emptyText: 'This channel has no videos yet.',
       onCount: (n) => {
         this.countEl.textContent = n ? `${shortCount(n)} ${n === 1 ? 'video' : 'videos'}` : '';
@@ -55,21 +80,12 @@ export class ChannelScreen extends Screen {
     this.el.appendChild(h('div', { class: 'detail-backdrop channel-backdrop' }, this.backdrop));
     this.el.appendChild(this.header);
     this.el.appendChild(h('div', { class: 'toolbar nav-group', 'data-no-memory': true }, [
+      this.followButton,
+      h('span', { class: 'toolbar-gap' }),
       Array.from(this.sortButtons.values()),
       this.countEl,
     ]));
     this.el.appendChild(this.grid.el);
-  }
-
-  override async mount(): Promise<void> {
-    try {
-      const full = await getChannel(this.handle);
-      if (this.destroyed) return;
-      this.renderHeader(full);
-    } catch (err: unknown) {
-      // The videos still load; the header keeps what the card knew.
-      console.warn('channel details failed', err);
-    }
   }
 
   /** Avatar, name and facts (more of them once the full channel is loaded). */
@@ -92,6 +108,27 @@ export class ChannelScreen extends Screen {
     ]));
     const banner = full ? bannerUrl(full, 1280) : null;
     if (banner) bindImage(this.backdrop, banner, { width: 1280, quality: 0.8, persist: false, eager: true });
+  }
+
+  /** Follows or unfollows the channel (on this TV). */
+  private toggleFollow(): void {
+    if (isFollowing(this.channel)) {
+      unfollow(this.channel);
+      toast(`Stopped following ${actorName(this.channel)}`);
+    } else if (follow(this.channel)) {
+      toast(`Following ${actorName(this.channel)}. Its new videos appear on Home and under Following.`);
+    } else {
+      toast(`You can follow up to ${MAX_CHANNELS} channels. Unfollow one first.`, 'error');
+    }
+    this.updateFollowButton();
+  }
+
+  private updateFollowButton(): void {
+    const on = isFollowing(this.channel);
+    this.followButton.className = `button ${on ? 'ghost' : 'primary'} focusable${this.followButton.classList.contains('focused') ? ' focused' : ''}`;
+    this.followButton.innerHTML = '';
+    this.followButton.appendChild(icon(on ? 'check' : 'plus'));
+    this.followButton.appendChild(document.createTextNode(on ? 'Following' : 'Follow'));
   }
 
   /** Changes the sort order and reloads the grid. */

@@ -110,7 +110,9 @@ export function channelCard(channel: VideoChannel): HTMLElement {
       h('div', { class: 'card-title' }, actorName(channel)),
       h('div', { class: 'card-sub' }, [
         h('span', null, channel.host),
-        typeof channel.followersCount === 'number' ? h('span', null, countLabel(channel.followersCount, 'follower')) : null,
+        // A negative count means unknown (e.g. a channel followed on the TV).
+        typeof channel.followersCount === 'number' && channel.followersCount >= 0
+          ? h('span', null, countLabel(channel.followersCount, 'follower')) : null,
       ]),
     ]),
   ]);

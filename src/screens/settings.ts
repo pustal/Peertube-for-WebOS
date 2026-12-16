@@ -13,6 +13,7 @@ import {
 } from '../settings';
 import { cacheStats, clearImageCache, setCacheBudget } from '../cache/imageCache';
 import { clearHistory, historySize } from '../history';
+import { followedChannels, unfollow } from '../following';
 import { getServerConfig } from '../session';
 import { instanceUrl } from '../api/peertube';
 import { formatBytes } from '../util/format';
@@ -147,6 +148,8 @@ export class SettingsScreen extends Screen {
           'Automatic adapts to the connection when the TV plays HLS; otherwise up to 1080p. If a stream won’t play, the player tries the next one.'),
         this.choice('Subtitles', 'subtitleLanguage', SUBTITLE_LANGUAGES,
           'Turned on by themselves when a video has them in this language.'),
+        this.choice('Seek previews', 'seekPreview', onOff,
+          'Frames above the timeline while seeking, when the instance makes them (PeerTube 6 and newer). Kept in memory only.'),
         this.choice('Skip back', 'skipBack', [5, 10, 15, 30].map((n) => ({ label: `${n} seconds`, value: n }))),
         this.choice('Skip forward', 'skipForward', [10, 15, 30, 60].map((n) => ({ label: `${n} seconds`, value: n }))),
         this.choice('Remember where I stopped', 'rememberProgress', onOff,
@@ -169,6 +172,22 @@ export class SettingsScreen extends Screen {
           toast('Image cache cleared');
         }),
         history,
+        this.line('Followed channels', () => countChannels(followedChannels().length), async (valueEl) => {
+          if (!followedChannels().length) {
+            toast('Open a channel and press Follow to follow it.');
+            return;
+          }
+          const ok = await confirmDialog({
+            title: 'Unfollow every channel?',
+            message: 'The channels you follow on this TV are removed. You can follow them again from their pages.',
+            confirm: 'Unfollow all',
+            safe: true,
+          });
+          if (!ok) return;
+          for (const c of followedChannels().slice()) unfollow(c);
+          valueEl.textContent = countChannels(0);
+          toast('Unfollowed every channel');
+        }, 'Kept on this TV. OK unfollows them all.'),
 
         h('h2', { class: 'settings-heading' }, 'About'),
         h('p', { class: 'about-text' }, `PeerTube for webOS ${__APP_VERSION__}. An unofficial client for PeerTube, not affiliated with Framasoft or the PeerTube project.`),
@@ -200,6 +219,12 @@ export class SettingsScreen extends Screen {
       : `Not storing images. ${formatBytes(st.memoryBytes)} in memory.`;
     if (!st.persistent && st.budgetBytes) this.usageText.textContent += ' (storage unavailable, using memory)';
   }
+}
+
+/** "None" / "1 channel" / "12 channels". */
+function countChannels(n: number): string {
+  if (!n) return 'None';
+  return n === 1 ? '1 channel' : `${n} channels`;
 }
 
 /** "No videos" / "1 video" / "12 videos". */

@@ -33,11 +33,15 @@ description: |
   small storage. No account needed.
 
   - Choose any instance, or one of the largest from the public directory
-  - Home rows (continue watching, live, trending, recent, most liked), a
-    Videos and a Live section with sorting, search for videos and channels
+  - Home rows (continue watching, followed channels, live, trending,
+    recent, most liked), a Videos and a Live section with sorting
+  - Search on the instance or on all of PeerTube (Sepia Search)
+  - Follow channels from any instance, without an account: their new
+    videos in one feed
   - Video and channel pages
   - Player with PeerTube's adaptive HLS stream or a fixed quality, falling
-    back by itself when a stream won't play; subtitles, speed, live streams
+    back by itself when a stream won't play; seek previews, subtitles,
+    speed, live streams
   - Resume and "Continue watching", kept on the TV
   - Sensitive videos hidden by default
   - Thumbnails are shrunk and kept in a bounded cache, so the app doesn't

@@ -16,6 +16,8 @@ import { listVideos, type ListOptions } from '../api/peertube';
 import { thumbnailUrl } from '../api/media';
 import type { Video } from '../api/types';
 import { continueWatching } from '../history';
+import { followingFeed } from '../api/feed';
+import { followedChannels } from '../following';
 import { getServerConfig } from '../session';
 import {
   countLabel, formatDuration, markdownToText, timeAgo,
@@ -75,6 +77,14 @@ export class HomeScreen extends Screen {
     const instanceName = cfg ? cfg.instance.name : 'this instance';
     const rows: Row[] = [
       { el: this.resumeHolder, ready: Promise.resolve(this.renderResumeRow()) },
+      createRow<Video>({
+        title: 'From channels you follow',
+        kind: 'video',
+        render: (v) => videoCard(v),
+        onFocusItem,
+        // Empty (and hidden) until a channel is followed.
+        load: () => (followedChannels().length ? followingFeed().then((list) => list.slice(0, ROW_SIZE)) : Promise.resolve([])),
+      }),
       videoRow('Live now', { sort: '-publishedAt', live: true }, isOnAir),
       videoRow('Trending', { sort: '-trending' }),
       videoRow('Recently added', { sort: '-publishedAt' }),

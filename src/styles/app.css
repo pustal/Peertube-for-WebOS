@@ -1528,3 +1528,29 @@ body.no-sidebar .content {
   font-weight: 600;
   letter-spacing: 0.05em;
 }
+
+/* Seek preview frame (storyboard sprite, see player/seekPreview.ts). */
+.seek-frame {
+  margin: 0 auto 0.5rem;
+  border-radius: 0.3rem;
+  box-shadow: 0 0 0 0.2rem var(--accent);
+  background-repeat: no-repeat;
+  background-color: #000;
+}
+.seek-preview.no-frame .seek-frame {
+  display: none;
+}
+
+/* Search: where to look. */
+.search-scope {
+  margin: 0.5rem 0 0.5rem;
+}
+.search-scope .button {
+  height: 3rem;
+  font-size: 1.2rem;
+}
+
+/* Following: space between the channel row and the feed. */
+.screen-following .row-title {
+  margin-top: 0.5rem;
+}

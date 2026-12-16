@@ -33,6 +33,9 @@ export const QUALITY_CHOICES: ReadonlyArray<{ value: QualityPreference; label: s
   { value: 360, label: '360p' },
 ];
 
+/** Where Search looks: the current instance, or all of PeerTube (Sepia Search). */
+export type SearchScope = 'instance' | 'everywhere';
+
 /** Every setting. */
 export interface Settings {
   /** Base URL of the PeerTube instance, e.g. "https://framatube.org". */
@@ -50,6 +53,10 @@ export interface Settings {
   subtitleLanguage: string;
   /** Remember where you stopped watching (kept on the TV only). */
   rememberProgress: boolean;
+  /** Where Search looks (the last choice is kept). */
+  searchScope: SearchScope;
+  /** Show seek preview frames in the player when the instance has them. */
+  seekPreview: boolean;
 }
 
 /** Default values for every setting. */
@@ -62,6 +69,8 @@ export const DEFAULTS: Readonly<Settings> = {
   skipForward: 30,
   subtitleLanguage: '',
   rememberProgress: true,
+  searchScope: 'instance',
+  seekPreview: true,
 };
 
 let current: Settings = load();

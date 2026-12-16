@@ -10,7 +10,7 @@ It was inspired by the Android clients [PeerIcheTV](https://github.com/alex-rek/
 
 If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 
-> **Status: 0.1, the first, minimal version.** See [Roadmap](#roadmap) for what comes next.
+> **Status: 0.2.** See [Roadmap](#roadmap) for what comes next.
 
 ## Screenshots
 
@@ -29,14 +29,16 @@ If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 ## Features
 
 - **Choose an instance**: type its address, or pick one of the largest instances from the public directory at [instances.joinpeertube.org](https://instances.joinpeertube.org) (instances that declare themselves adult-only are left out). Change it any time in Settings.
-- **Home**: Continue watching, Live now, Trending, Recently added, the instance's own videos and Most liked. The large banner at the top describes whatever card is highlighted.
+- **Home**: Continue watching, From channels you follow, Live now, Trending, Recently added, the instance's own videos and Most liked. The large banner at the top describes whatever card is highlighted.
 - **Videos** and **Live**: every video (or live stream) the instance knows, sorted by trending, date, likes or views, from all instances or only this one. Pages load as you scroll.
-- **Search** for videos and channels.
+- **Search** for videos and channels on the instance, or on **all of PeerTube** with [Sepia Search](https://sepiasearch.org) (the choice is remembered). Videos and channels found elsewhere open from their own instance.
+- **Following**: follow channels from any instance with the **Follow** button on their page. Their newest videos are merged into one feed under **Following** and on Home. Followed channels are kept on the TV (up to 200), so no account is needed, and they stay when you change instance.
 - **Video page**: title, channel, views, date, likes, description (with a scrollable "Full description" for long ones), category, language, licence and tags, and more videos from the same channel.
-- **Channel page**: banner, avatar, followers, description and every video, sorted by date, views or likes.
+- **Channel page**: banner, avatar, followers, description, Follow, and every video, sorted by date, views or likes.
 - **Player**:
   - Plays PeerTube's adaptive HLS stream with the TV's own player, or a fixed-resolution MP4 (Settings → Quality). If a stream doesn't play, it moves on to the next one by itself, keeping the position.
   - **Quality** and **Speed** menus, and **Subtitles** (turned on by themselves in your language, if set).
+  - **Seek previews**: frames above the timeline while seeking, from the instance's storyboards (PeerTube 6 and newer), kept in memory only.
   - Left/Right seek (presses add up, then jump once), Channel Up/Down a minute, the media keys, Red to start over, Yellow to play/pause.
   - Live streams, with no timeline.
 - **Resume**: where you stopped is kept on the TV (not on the instance) for Resume and "Continue watching". It can be turned off or cleared in Settings.
@@ -51,7 +53,7 @@ LG TVs have little space for apps, and PeerTube serves thumbnails as large PNGs.
 1. **No browser disk cache.** Images are fetched with `cache: 'no-store'`, so Chromium never writes them to its HTTP cache.
 2. **Shrunk before storing.** Each thumbnail is scaled on a canvas to the size it is shown at and saved as a small JPEG (a ~1 MB preview becomes ~20 KB).
 3. **A hard size limit.** Settings → Storage → Image cache limit (default 50 MB; 0 = memory only). When it is reached, the least recently used thumbnails are deleted. Large backdrops are kept in memory only.
-4. **Watch history** is a small list in local storage, capped at 100 videos.
+4. **Watch history** and **followed channels** are small lists in local storage, capped at 100 videos and 200 channels.
 
 ## Install
 
@@ -70,7 +72,7 @@ and install **PeerTube** from the list.
 Download the `.ipk` from the [releases](https://github.com/pustal/Peertube-for-WebOS/releases) and install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or with the CLI:
 
 ```sh
-npx ares-install -d tv io.github.pustal.peertube_0.1.0_all.ipk
+npx ares-install -d tv io.github.pustal.peertube_0.2.0_all.ipk
 ```
 
 The app needs webOS 4 (2018) or newer.
@@ -108,13 +110,14 @@ The icons are drawn by `npm run icons` (needs Python and Pillow).
 ```
 src/
   main.ts            start-up, keys, screen wiring
-  api/               PeerTube REST API (types, client, endpoints, instance directory, image URLs)
+  api/               PeerTube REST API (types, client, endpoints, Sepia Search, following feed, instance directory, image URLs)
   cache/             bounded thumbnail cache
   nav/               spatial navigation for the remote
-  player/            choosing what to play (HLS or files)
-  screens/           setup, home, browse, search, video, channel, player, settings
+  player/            choosing what to play (HLS or files), seek previews
+  screens/           setup, home, search, following, browse, video, channel, player, settings
   ui/                router, sidebar, cards, rows, grids, dialogs
   util/              DOM helpers, keys, formatting
+  following.ts       followed channels (on the TV)
   history.ts         watch progress (on the TV)
   session.ts         the chosen instance
   settings.ts        user settings
@@ -124,11 +127,9 @@ The app is TypeScript in strict mode, without a UI framework (TVs have slow CPUs
 
 ## Roadmap
 
-- Search across all of PeerTube with [Sepia Search](https://sepiasearch.org)
-- Signing in to an account: subscriptions, history and likes from the instance
-- Followed channels kept on the TV, without an account
 - Playlists
-- Seek thumbnails (storyboards) in the player
+- Signing in to an account: subscriptions, history and likes from the instance
+- Comments
 - hls.js for TVs whose own player has trouble with HLS
 
 ## Licence

@@ -27,7 +27,10 @@ import { actorName } from '../ui/cards';
 import { KEY, isBack } from '../util/keys';
 import { formatDuration } from '../util/format';
 import { getSettings } from '../settings';
-import { absolute, getCaptions, getVideo } from '../api/peertube';
+import {
+  absolute, getCaptions, instanceUrl, resolveVideo,
+} from '../api/peertube';
+import { SeekPreview } from '../player/seekPreview';
 import { messageOf } from '../api/client';
 import type { Video, VideoCaption, VideoDetails } from '../api/types';
 import {
@@ -56,6 +59,14 @@ export class PlayerScreen extends Screen {
   private video: Video;
   private details: VideoDetails | null = null;
   private readonly startAt: number;
+  /** The instance the video is loaded from (captions and previews too). */
+  private base: string;
+  /** Seek preview frames, when the instance has them. */
+  private seekPreview: SeekPreview | null = null;
+  /** Preview frames above the full timeline and above the mini bar. */
+  private readonly seekFrame: HTMLElement;
+  private readonly osdFrame: HTMLElement;
+  private readonly osdTime: HTMLElement;
   private sources: Source[] = [];
   private sourceIndex = 0;
   private captions: VideoCaption[] = [];
@@ -96,12 +107,14 @@ export class PlayerScreen extends Screen {
   /**
    * @param opts.video  the video (a card's data is enough; details load here)
    * @param opts.start  seconds to start at
+   * @param opts.base   the instance the video came from (default: the current one)
    */
-  constructor(opts: { video: Video; start: number }) {
+  constructor(opts: { video: Video; start: number; base?: string }) {
     super();
     this.fullscreen = true;
     this.video = opts.video;
     this.startAt = opts.start || 0;
+    this.base = opts.base || instanceUrl();
     this.el.classList.add('screen-player', 'no-scroll');
     if (this.video.isLive) this.el.classList.add('live');
 
@@ -111,9 +124,12 @@ export class PlayerScreen extends Screen {
     this.buffered = h('div', { class: 'progress-buffered' });
     this.seekMark = h('div', { class: 'progress-seek' });
     this.seekTime = h('div', { class: 'seek-time' });
+    this.seekFrame = h('div', { class: 'seek-frame' });
+    this.osdTime = h('div', { class: 'seek-time' });
+    this.osdFrame = h('div', { class: 'seek-frame' });
     this.progress = h('div', { class: 'progress focusable', onSelect: () => this.togglePlay() }, [
       h('div', { class: 'progress-track' }, [this.buffered, this.played, this.seekMark]),
-      h('div', { class: 'seek-preview no-frame' }, this.seekTime),
+      h('div', { class: 'seek-preview no-frame' }, [this.seekFrame, this.seekTime]),
     ]);
     this.timeNow = h('span', { class: 'time-now' }, '0:00');
     this.timeEnd = h('span', { class: 'time-end' }, this.video.isLive ? 'LIVE' : formatDuration(this.video.duration));
@@ -146,7 +162,10 @@ export class PlayerScreen extends Screen {
     this.osdPlayed = h('div', { class: 'progress-played' });
     this.osdSeek = h('div', { class: 'progress-seek' });
     const osd = h('div', { class: 'player-osd' }, [
-      h('div', { class: 'progress' }, h('div', { class: 'progress-track' }, [this.osdPlayed, this.osdSeek])),
+      h('div', { class: 'progress' }, [
+        h('div', { class: 'progress-track' }, [this.osdPlayed, this.osdSeek]),
+        h('div', { class: 'seek-preview no-frame' }, [this.osdFrame, this.osdTime]),
+      ]),
     ]);
 
     this.el.appendChild(this.player);
@@ -196,7 +215,13 @@ export class PlayerScreen extends Screen {
     this.el.classList.add('buffering');
     let details: VideoDetails;
     try {
-      details = hasStreams(this.video) ? this.video : await getVideo(this.video.uuid);
+      if (hasStreams(this.video)) {
+        details = this.video;
+      } else {
+        const found = await resolveVideo(this.video);
+        details = found.video;
+        this.base = found.base;
+      }
     } catch (err: unknown) {
       this.fail(`Couldn't load the video: ${messageOf(err)}`);
       return;
@@ -216,6 +241,10 @@ export class PlayerScreen extends Screen {
     }
     this.play(0, this.startAt);
     this.loadCaptions(details);
+    if (getSettings().seekPreview && !details.isLive) {
+      this.seekPreview = new SeekPreview();
+      this.seekPreview.load(details.uuid, this.base);
+    }
   }
 
   override focusDefault(): void {
@@ -239,6 +268,7 @@ export class PlayerScreen extends Screen {
       this.player.load();
     } catch (e) { /* nothing to release */ }
     if (this.subtitleUrl) URL.revokeObjectURL(this.subtitleUrl);
+    if (this.seekPreview) this.seekPreview.destroy();
     super.destroy();
   }
 
@@ -337,7 +367,7 @@ export class PlayerScreen extends Screen {
   /** Loads the caption list; turns on the preferred language if there. */
   private async loadCaptions(v: VideoDetails): Promise<void> {
     try {
-      this.captions = await getCaptions(v.uuid);
+      this.captions = await getCaptions(v.uuid, this.base);
     } catch (e) {
       this.captions = [];
     }
@@ -371,7 +401,7 @@ export class PlayerScreen extends Screen {
     this.subtitleUrl = null;
     this.subtitleChoice = caption ? caption.language.id : '';
     if (!caption) return;
-    const url = caption.fileUrl || absolute(caption.captionPath);
+    const url = caption.fileUrl || absolute(caption.captionPath, this.base);
     if (!url) return;
     try {
       const res = await fetch(url, { cache: 'no-store', credentials: 'omit' });
@@ -527,10 +557,14 @@ export class PlayerScreen extends Screen {
     const pct = d ? Math.min(100, (t / d) * 100) : 0;
     this.seekMark.style.left = `${pct}%`;
     this.osdSeek.style.left = `${pct}%`;
-    this.seekTime.textContent = formatDuration(t);
-    const preview = this.seekTime.parentElement;
-    if (preview && preview.parentElement) {
-      // Centre the time over the position, but keep it on screen.
+    const pairs: Array<[HTMLElement, HTMLElement]> = [[this.seekFrame, this.seekTime], [this.osdFrame, this.osdTime]];
+    for (const [frame, time] of pairs) {
+      time.textContent = formatDuration(t);
+      const preview = time.parentElement;
+      if (!preview || !preview.parentElement) continue;
+      const hasFrame = !!this.seekPreview && this.seekPreview.apply(frame, t);
+      preview.classList.toggle('no-frame', !hasFrame);
+      // Centre the preview over the position, but keep it on screen.
       const trackWidth = preview.parentElement.clientWidth;
       const half = preview.offsetWidth / 2;
       preview.style.left = `${Math.max(half, Math.min(trackWidth - half, (pct / 100) * trackWidth))}px`;

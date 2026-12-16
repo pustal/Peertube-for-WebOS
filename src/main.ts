@@ -21,6 +21,7 @@ import { messageOf } from './api/client';
 
 import { BrowseScreen } from './screens/browse';
 import { ChannelScreen } from './screens/channel';
+import { FollowingScreen } from './screens/following';
 import { HomeScreen } from './screens/home';
 import { PlayerScreen } from './screens/player';
 import { SearchScreen } from './screens/search';
@@ -60,6 +61,7 @@ registerNavigation(router, {
 }, {
   home: () => new HomeScreen(),
   search: () => new SearchScreen(),
+  following: () => new FollowingScreen(),
   videos: () => new BrowseScreen('videos'),
   live: () => new BrowseScreen('live'),
   settings: () => new SettingsScreen({ onChangeInstance: () => showSetup() }),

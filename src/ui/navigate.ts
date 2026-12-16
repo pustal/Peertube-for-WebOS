@@ -7,7 +7,7 @@ import type { ActorSummary, Video } from '../api/types';
 import type { Router, Screen } from './router';
 
 /** Sidebar sections. */
-export type SectionId = 'home' | 'search' | 'videos' | 'live' | 'settings';
+export type SectionId = 'home' | 'search' | 'following' | 'videos' | 'live' | 'settings';
 
 /** What each kind of detail screen is opened with. */
 export interface Routes {
@@ -15,8 +15,12 @@ export interface Routes {
   video: Video;
   /** A channel page. */
   channel: ActorSummary;
-  /** The player, starting at `start` seconds. */
-  player: { video: Video; start: number };
+  /**
+   * The player, starting at `start` seconds. `base` is the instance the
+   * video was loaded from, when not the current one (captions and seek
+   * previews are asked of it too).
+   */
+  player: { video: Video; start: number; base?: string };
 }
 
 /** Builds the screen for each route. */

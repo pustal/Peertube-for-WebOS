@@ -12,6 +12,7 @@ import { openSection, type SectionId } from './navigate';
 const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; icon: IconName }> = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'search', label: 'Search', icon: 'search' },
+  { id: 'following', label: 'Following', icon: 'heart' },
   { id: 'videos', label: 'Videos', icon: 'grid' },
   { id: 'live', label: 'Live', icon: 'live' },
   { id: 'settings', label: 'Settings', icon: 'settings' },

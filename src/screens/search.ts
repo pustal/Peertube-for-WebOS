@@ -1,6 +1,7 @@
 /**
- * Search for videos and channels on the instance (which includes the
- * instances it follows).
+ * Search for videos and channels, either on the instance (which includes
+ * the instances it follows) or on all of PeerTube with Sepia Search
+ * (https://sepiasearch.org, run by Framasoft). The choice is remembered.
  *
  * Press OK on the field to open the TV keyboard. Results update shortly
  * after typing stops; press Down to leave the field and browse them.
@@ -11,7 +12,11 @@ import { createRow } from '../ui/row';
 import { channelCard, videoCard } from '../ui/cards';
 import { focus } from '../nav/focus';
 import { KEY } from '../util/keys';
-import { searchChannels, searchVideos } from '../api/peertube';
+import {
+  searchChannels, searchVideos, sepiaSearchChannels, sepiaSearchVideos,
+} from '../api/peertube';
+import { getSettings, updateSettings, type SearchScope } from '../settings';
+import { getServerConfig } from '../session';
 import type { Video, VideoChannel } from '../api/types';
 
 const DEBOUNCE_MS = 600;
@@ -21,6 +26,7 @@ export class SearchScreen extends Screen {
   private readonly input: HTMLInputElement;
   private readonly results: HTMLElement;
   private readonly hint: HTMLElement;
+  private readonly scopeButtons = new Map<SearchScope, HTMLElement>();
   private timer = 0;
   private lastQuery = '';
   /** Bumped per search, so late answers to an older search are ignored. */
@@ -41,9 +47,31 @@ export class SearchScreen extends Screen {
     });
     this.results = h('div', { class: 'search-results' });
     this.hint = h('p', { class: 'search-hint' }, 'Press OK to type.');
+    const cfg = getServerConfig();
+    const scope = getSettings().searchScope;
+    const toggle = (value: SearchScope, label: string): HTMLElement => {
+      const b = h('div', {
+        class: 'button ghost toggle focusable' + (value === scope ? ' on' : ''),
+        onSelect: () => this.setScope(value),
+      }, label);
+      this.scopeButtons.set(value, b);
+      return b;
+    };
     this.el.appendChild(h('div', { class: 'search-bar' }, [icon('search'), this.input]));
+    this.el.appendChild(h('div', { class: 'toolbar search-scope nav-group', 'data-no-memory': true }, [
+      toggle('instance', cfg ? `On ${cfg.instance.name}` : 'On this instance'),
+      toggle('everywhere', 'All of PeerTube (Sepia Search)'),
+    ]));
     this.el.appendChild(this.hint);
     this.el.appendChild(this.results);
+  }
+
+  /** Switches between this instance and Sepia Search, and searches again. */
+  private setScope(scope: SearchScope): void {
+    updateSettings({ searchScope: scope });
+    this.scopeButtons.forEach((b, value) => b.classList.toggle('on', value === scope));
+    this.lastQuery = '';
+    this.run();
   }
 
   /** Searches once typing pauses. */
@@ -65,12 +93,15 @@ export class SearchScreen extends Screen {
     }
     this.hint.textContent = '';
     const page = { start: 0, count: PER_ROW };
+    const everywhere = getSettings().searchScope === 'everywhere';
+    const findVideos = everywhere ? sepiaSearchVideos : searchVideos;
+    const findChannels = everywhere ? sepiaSearchChannels : searchChannels;
     const rows = [
       createRow<Video>({
-        title: 'Videos', kind: 'video', render: (v) => videoCard(v), load: () => searchVideos(text, page).then((r) => r.data),
+        title: 'Videos', kind: 'video', render: (v) => videoCard(v), load: () => findVideos(text, page).then((r) => r.data),
       }),
       createRow<VideoChannel>({
-        title: 'Channels', kind: 'channel', render: (c) => channelCard(c), load: () => searchChannels(text, page).then((r) => r.data),
+        title: 'Channels', kind: 'channel', render: (c) => channelCard(c), load: () => findChannels(text, page).then((r) => r.data),
       }),
     ];
     for (const r of rows) this.results.appendChild(r.el);
