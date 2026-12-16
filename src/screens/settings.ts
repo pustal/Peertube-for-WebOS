@@ -17,6 +17,9 @@ import { followedChannels, unfollow } from '../following';
 import { getServerConfig } from '../session';
 import { instanceUrl } from '../api/peertube';
 import { formatBytes } from '../util/format';
+import { isSignedIn, signOut, signedInAs } from '../api/auth';
+import { showSignIn } from '../ui/signIn';
+import { focusFirst } from '../nav/focus';
 
 /** The project's home page. */
 export const PROJECT_URL = 'https://github.com/pustal/Peertube-for-WebOS';
@@ -137,6 +140,27 @@ export class SettingsScreen extends Screen {
           if (ok) this.opts.onChangeInstance();
         }),
 
+        h('h2', { class: 'settings-heading' }, 'Account'),
+        isSignedIn()
+          ? this.line('Sign out', () => signedInAs(), async () => {
+            const ok = await confirmDialog({
+              title: 'Sign out?',
+              message: `You will be signed out of ${instanceUrl().replace(/^https?:\/\//, '')} on this TV.`,
+              confirm: 'Sign out',
+              safe: true,
+            });
+            if (!ok) return;
+            await signOut();
+            toast('Signed out');
+            this.rerender();
+          }, 'Signed in. Subscriptions, likes and Watch later come from your account.')
+          : this.line('Sign in', () => '', async () => {
+            const user = await showSignIn();
+            if (!user) return;
+            toast(`Signed in as ${user.account.displayName || user.username}`);
+            this.rerender();
+          }, 'Optional. With an account on this instance: your subscriptions, likes, Watch later and playlists.'),
+
         h('h2', { class: 'settings-heading' }, 'Content'),
         this.choice('Sensitive videos', 'nsfw', [
           { label: 'Hide', value: 'hide', hint: 'Recommended' },
@@ -209,6 +233,13 @@ export class SettingsScreen extends Screen {
       ]),
     ]));
     this.refreshUsage();
+  }
+
+  /** Draws the screen again (after signing in or out) and highlights its first line. */
+  private rerender(): void {
+    this.el.innerHTML = '';
+    this.render();
+    focusFirst(this.el);
   }
 
   /** Updates the image cache usage bar and the history count. */

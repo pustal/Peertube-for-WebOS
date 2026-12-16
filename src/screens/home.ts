@@ -17,6 +17,8 @@ import { playlistThumbnailUrl, thumbnailUrl } from '../api/media';
 import type { Video, VideoPlaylist } from '../api/types';
 import { continueWatching } from '../history';
 import { followingFeed } from '../api/feed';
+import { subscriptionVideos } from '../api/account';
+import { isSignedIn } from '../api/auth';
 import { followedChannels } from '../following';
 import { getServerConfig } from '../session';
 import {
@@ -27,6 +29,29 @@ import {
 const ROW_SIZE = 20;
 /** Marquee updates wait this long, so holding an arrow key doesn't load every backdrop. */
 const MARQUEE_DELAY_MS = 180;
+
+/**
+ * The newest videos of the account's subscriptions (when signed in) and of
+ * the channels followed on the TV, merged by date.
+ * @param count  how many to return
+ */
+async function followedVideos(count: number): Promise<Video[]> {
+  const parts: Array<Promise<Video[]>> = [];
+  if (isSignedIn()) parts.push(subscriptionVideos({ start: 0, count }).then((r) => r.data, () => []));
+  if (followedChannels().length) parts.push(followingFeed().catch(() => []));
+  const lists = await Promise.all(parts);
+  const seen: Record<string, true> = {};
+  const all: Video[] = [];
+  for (const list of lists) {
+    for (const v of list) {
+      if (seen[v.uuid]) continue;
+      seen[v.uuid] = true;
+      all.push(v);
+    }
+  }
+  all.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+  return all.slice(0, count);
+}
 
 export class HomeScreen extends Screen {
   private readonly marquee: HTMLElement;
@@ -82,8 +107,8 @@ export class HomeScreen extends Screen {
         kind: 'video',
         render: (v) => videoCard(v),
         onFocusItem,
-        // Empty (and hidden) until a channel is followed.
-        load: () => (followedChannels().length ? followingFeed().then((list) => list.slice(0, ROW_SIZE)) : Promise.resolve([])),
+        // Empty (and hidden) until a channel is followed or subscribed to.
+        load: () => followedVideos(ROW_SIZE),
       }),
       videoRow('Live now', { sort: '-publishedAt', live: true }, isOnAir),
       videoRow('Trending', { sort: '-trending' }),

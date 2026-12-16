@@ -4,13 +4,13 @@
 
 An unofficial [PeerTube](https://joinpeertube.org) client for LG webOS TVs, made for the remote and careful with the TV's small storage.
 
-PeerTube is a network of independent video sites ("instances"). Pick one, and the app shows its videos and those of the instances it follows. No account is needed.
+PeerTube is a network of independent video sites ("instances"). Pick one, and the app shows its videos and those of the instances it follows. No account is needed, but you can sign in to use yours.
 
 It was inspired by the Android clients [PeerIcheTV](https://github.com/alex-rek/PeerIcheTV), [Thorium](https://github.com/sschueller/peertube-android) and [YaShlang](https://github.com/sadr0b0t/yashlang); no code is shared with them.
 
 If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 
-> **Status: 0.3.** See [Roadmap](#roadmap) for what comes next.
+> **Status: 0.4.** See [Roadmap](#roadmap) for what comes next.
 
 ## Screenshots
 
@@ -45,6 +45,12 @@ If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
   - Live streams, with no timeline.
 - **Resume**: where you stopped is kept on the TV (not on the instance) for Resume and "Continue watching". It can be turned off or cleared in Settings.
 - **Sensitive videos** are hidden by default (Settings → Sensitive videos).
+- **Account** (optional, Settings → Account → Sign in): sign in to the instance with your username and password (and two-factor code, if your account uses one). Then:
+  - **Subscribe** on channel pages instead of Follow; **Following** shows your subscriptions, your playlists (with Watch later) and the newest videos of your subscriptions, and Home's "From channels you follow" includes them. Channels followed on the TV before signing in can be moved to your account with one button.
+  - **Like**, **Dislike** and **Watch later** on video pages.
+  - What you watch goes into your account's watch history (if it is on), so the website can resume there too.
+
+  Only the access tokens the instance hands back are kept on the TV, never the password; Sign out revokes them. A session belongs to one instance: changing instance signs you out.
 - **Magic Remote**: point and click works alongside the D-pad.
 - **About** (Settings): the version, and links to the project on GitHub and to Ko-fi, as QR codes (or opened in the TV's browser).
 
@@ -74,7 +80,7 @@ and install **PeerTube** from the list.
 Download the `.ipk` from the [releases](https://github.com/pustal/Peertube-for-WebOS/releases) and install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or with the CLI:
 
 ```sh
-npx ares-install -d tv io.github.pustal.peertube_0.3.0_all.ipk
+npx ares-install -d tv io.github.pustal.peertube_0.4.0_all.ipk
 ```
 
 The app needs webOS 4 (2018) or newer.
@@ -111,7 +117,7 @@ The icons are drawn by `npm run icons` (needs Python and Pillow).
 ```
 src/
   main.ts            start-up, keys, screen wiring
-  api/               PeerTube REST API (types, client, endpoints, Sepia Search, following feed, instance directory, image URLs)
+  api/               PeerTube REST API (types, client, endpoints, sign-in and account, Sepia Search, following feed, instance directory, image URLs)
   cache/             bounded thumbnail cache
   nav/               spatial navigation for the remote
   player/            choosing what to play (hls.js, the TV's HLS or files), seek previews
@@ -128,8 +134,9 @@ The app is TypeScript in strict mode, without a UI framework (TVs have slow CPUs
 
 ## Roadmap
 
-- Signing in to an account: subscriptions, history and likes from the instance
-- Comments
+- Comments (reading them on the video page)
+- Adding videos to your own playlists (beyond Watch later)
+- Server-side resume: continuing where you stopped on another device
 
 ## Licence
 

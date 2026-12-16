@@ -12,11 +12,14 @@ const TIMEOUT_MS = 20000;
 export class ApiError extends Error {
   /** HTTP status, or 0 for a network error or timeout. */
   readonly status: number;
+  /** PeerTube's machine-readable error code, when it sent one (e.g. "invalid_grant"). */
+  readonly code: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code || '';
   }
 }
 
@@ -46,40 +49,74 @@ function errorText(body: unknown): string {
   return '';
 }
 
+/** The `code` PeerTube puts in error responses, if any. */
+function errorCode(body: unknown): string {
+  if (typeof body !== 'object' || body === null) return '';
+  const c = (body as { code?: unknown }).code;
+  return typeof c === 'string' ? c : '';
+}
+
+/** Options of {@link request}. */
+export interface RequestOptions {
+  /** Query parameters added to the URL. */
+  query?: Query;
+  /** Extra headers (e.g. Authorization). */
+  headers?: Record<string, string>;
+  /** A body sent as JSON. */
+  json?: unknown;
+  /** A body sent as a form (application/x-www-form-urlencoded). */
+  form?: Record<string, string>;
+}
+
 /**
- * GETs a URL and parses the JSON answer.
+ * Sends a request and parses the JSON answer. An empty answer (e.g. HTTP
+ * 204 after a POST) resolves with null.
  * @typeParam T  the expected shape (not validated: callers read it defensively)
  * @throws ApiError on HTTP errors, timeouts and network failures
  */
-export function getJson<T>(url: string, query?: Query): Promise<T> {
-  const full = withQuery(url, query);
-  return new Promise<T>((resolve, reject) => {
+export function request<T>(method: string, url: string, opts?: RequestOptions): Promise<T | null> {
+  const o = opts || {};
+  const full = withQuery(url, o.query);
+  const headers: Record<string, string> = Object.assign({ Accept: 'application/json' }, o.headers || {});
+  let body: string | undefined;
+  if (o.json !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(o.json);
+  } else if (o.form) {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    const form = o.form;
+    body = Object.keys(form).map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(form[k])}`).join('&');
+  }
+  return new Promise<T | null>((resolve, reject) => {
     let settled = false;
     const timer = setTimeout(() => {
       settled = true;
       reject(new ApiError('The server took too long to answer.', 0));
     }, TIMEOUT_MS);
-    fetch(full, { credentials: 'omit', headers: { Accept: 'application/json' } })
+    fetch(full, {
+      method, headers, body, credentials: 'omit',
+    })
       .then(async (res) => {
-        let body: unknown = null;
+        const text = await res.text();
+        let parsed: unknown = null;
+        let isJson = true;
         try {
-          body = await res.json();
+          parsed = text ? JSON.parse(text) : null;
         } catch (e) {
-          body = null;
+          isJson = false;
         }
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         if (!res.ok) {
-          const detail = errorText(body);
-          reject(new ApiError(detail || `The server answered with an error (HTTP ${res.status}).`, res.status));
+          reject(new ApiError(errorText(parsed) || `The server answered with an error (HTTP ${res.status}).`, res.status, errorCode(parsed)));
           return;
         }
-        if (body === null) {
+        if (!isJson) {
           reject(new ApiError('The server did not answer with PeerTube data.', res.status));
           return;
         }
-        resolve(body as T);
+        resolve(parsed as T | null);
       })
       .catch(() => {
         if (settled) return;
@@ -87,6 +124,18 @@ export function getJson<T>(url: string, query?: Query): Promise<T> {
         clearTimeout(timer);
         reject(new ApiError('Could not reach the server. Check the address and the TV’s network.', 0));
       });
+  });
+}
+
+/**
+ * GETs a URL and parses the JSON answer.
+ * @typeParam T  the expected shape (not validated: callers read it defensively)
+ * @throws ApiError on HTTP errors, timeouts, network failures and empty answers
+ */
+export function getJson<T>(url: string, query?: Query, headers?: Record<string, string>): Promise<T> {
+  return request<T>('GET', url, { query, headers }).then((body) => {
+    if (body === null) throw new ApiError('The server did not answer with PeerTube data.', 200);
+    return body;
   });
 }
 

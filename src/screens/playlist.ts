@@ -15,7 +15,9 @@ import { actorName, lazyImage, videoCard } from '../ui/cards';
 import { focusFirst } from '../nav/focus';
 import { playlistVideos } from '../api/peertube';
 import { playlistThumbnailUrl } from '../api/media';
-import { messageOf } from '../api/client';
+import { ApiError, messageOf } from '../api/client';
+import { ownPlaylistVideos } from '../api/account';
+import { isSignedIn } from '../api/auth';
 import type { Video, VideoPlaylist } from '../api/types';
 import { countLabel, markdownToText, timeAgo } from '../util/format';
 
@@ -31,6 +33,8 @@ export class PlaylistScreen extends Screen {
   private readonly grid: Grid<Video>;
   private readonly actions: HTMLElement;
   private busy = false;
+  /** The playlist is only visible to the signed-in account (asked with it). */
+  private own = false;
 
   constructor(playlist: VideoPlaylist) {
     super();
@@ -64,14 +68,29 @@ export class PlaylistScreen extends Screen {
     this.grid = new Grid<Video>({
       kind: 'video',
       render: (v) => videoCard(v),
-      fetchPage: (start, count) => playlistVideos(this.playlist, { start, count }, this.base).then((r) => {
-        this.base = r.base;
-        return { total: r.total, data: r.data };
-      }),
+      fetchPage: (start, count) => this.fetchVideos(start, count),
       emptyText: 'This playlist has no videos that can be watched.',
       autofocus: false,
     });
     this.el.appendChild(this.grid.el);
+  }
+
+  /**
+   * One page of the playlist's videos: publicly, or with the account for a
+   * playlist only it can see (private ones, "Watch later").
+   */
+  private async fetchVideos(start: number, count: number): Promise<{ total: number; data: Video[] }> {
+    if (this.own) return ownPlaylistVideos(this.playlist.uuid, { start, count });
+    try {
+      const r = await playlistVideos(this.playlist, { start, count }, this.base);
+      this.base = r.base;
+      return { total: r.total, data: r.data };
+    } catch (err: unknown) {
+      const privateList = err instanceof ApiError && (err.status === 401 || err.status === 403 || err.status === 404);
+      if (!privateList || !isSignedIn()) throw err;
+      this.own = true;
+      return ownPlaylistVideos(this.playlist.uuid, { start, count });
+    }
   }
 
   /** Loads the playlist (up to QUEUE_LIMIT videos) and plays it. */
@@ -83,8 +102,7 @@ export class PlaylistScreen extends Screen {
       let total = Infinity;
       for (let start = 0; start < Math.min(total, QUEUE_LIMIT); start += QUEUE_PAGE) {
         // eslint-disable-next-line no-await-in-loop
-        const page = await playlistVideos(this.playlist, { start, count: QUEUE_PAGE }, this.base);
-        this.base = page.base;
+        const page = await this.fetchVideos(start, QUEUE_PAGE);
         total = page.total;
         videos = videos.concat(page.data);
         if (!page.data.length) break;

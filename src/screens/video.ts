@@ -3,11 +3,18 @@
  * description, and more videos from the same channel.
  */
 import { Screen } from '../ui/router';
-import { clear, h, icon } from '../util/dom';
+import {
+  clear, h, icon, type IconName,
+} from '../util/dom';
+import { meta } from '../nav/meta';
+import { isSignedIn } from '../api/auth';
+import {
+  addToWatchLater, getRating, rate, removeFromWatchLater, watchLaterEntry, type Rating,
+} from '../api/account';
 import { createRow } from '../ui/row';
 import { actorName, channelChip, isOnAir, videoCard } from '../ui/cards';
 import { openItem } from '../ui/navigate';
-import { openModal } from '../ui/overlay';
+import { openModal, toast } from '../ui/overlay';
 import { focusFirst } from '../nav/focus';
 import { bindImage } from '../cache/imageCache';
 import { channelVideosAnywhere, instanceUrl, resolveVideo } from '../api/peertube';
@@ -16,7 +23,7 @@ import { messageOf } from '../api/client';
 import type { Video, VideoDetails } from '../api/types';
 import { resumePosition } from '../history';
 import {
-  countLabel, formatDate, formatDuration, markdownToText,
+  countLabel, formatDate, formatDuration, markdownToText, shortCount,
 } from '../util/format';
 
 /** Descriptions longer than this (characters) get a "Full description" button. */
@@ -91,6 +98,7 @@ export class VideoScreen extends Screen {
   private render(v: VideoDetails): void {
     this.renderHeader(v, false);
     this.updateActions(v);
+    this.addAccountButtons(v);
 
     const description = markdownToText(v.description || v.truncatedDescription);
     if (description) {
@@ -154,6 +162,78 @@ export class VideoScreen extends Screen {
     }, [icon(resume ? 'restart' : 'play'), resume ? 'Play from start' : (v.isLive ? 'Watch live' : 'Play')]));
     for (const e of extras) this.actions.appendChild(e);
     if (this.isTop()) focusFirst(this.actions);
+  }
+
+  /**
+   * Like, Dislike and Watch later, when signed in. Only for videos loaded
+   * from the current instance: the account lives there, and the video ids
+   * the buttons use are that instance's.
+   */
+  private addAccountButtons(v: VideoDetails): void {
+    if (!isSignedIn() || this.base !== instanceUrl() || v.isLive && !isOnAir(v)) return;
+    let rating: Rating = 'none';
+    let laterEntry: number | null = null;
+    let likes = v.likes;
+    let dislikes = v.dislikes || 0;
+    const like = h('div', { class: 'button ghost focusable extra' });
+    const dislike = h('div', { class: 'button ghost focusable extra' });
+    const later = h('div', { class: 'button ghost focusable extra' });
+    const draw = (): void => {
+      const set = (el: HTMLElement, name: IconName, text: string, on: boolean): void => {
+        el.innerHTML = '';
+        el.classList.toggle('toggle', true);
+        el.classList.toggle('on', on);
+        el.appendChild(icon(name));
+        el.appendChild(document.createTextNode(text));
+      };
+      set(like, 'thumbUp', shortCount(likes), rating === 'like');
+      set(dislike, 'thumbDown', shortCount(dislikes), rating === 'dislike');
+      set(later, laterEntry === null ? 'clock' : 'check', laterEntry === null ? 'Watch later' : 'In Watch later', laterEntry !== null);
+    };
+    const setRating = async (next: Rating): Promise<void> => {
+      const target: Rating = rating === next ? 'none' : next;
+      try {
+        await rate(v.id, target);
+        // Keep the counts in step without reloading the video.
+        if (rating === 'like') likes -= 1;
+        if (rating === 'dislike') dislikes -= 1;
+        if (target === 'like') likes += 1;
+        if (target === 'dislike') dislikes += 1;
+        rating = target;
+        draw();
+      } catch (err: unknown) {
+        toast(`Couldn't rate the video: ${messageOf(err)}`, 'error');
+      }
+    };
+    meta(like).onSelect = () => setRating('like');
+    meta(dislike).onSelect = () => setRating('dislike');
+    meta(later).onSelect = async () => {
+      try {
+        if (laterEntry === null) {
+          await addToWatchLater(v.id);
+          laterEntry = await watchLaterEntry(v.id);
+          toast('Added to Watch later');
+        } else {
+          await removeFromWatchLater(laterEntry);
+          laterEntry = null;
+          toast('Removed from Watch later');
+        }
+        draw();
+      } catch (err: unknown) {
+        toast(`Couldn't change Watch later: ${messageOf(err)}`, 'error');
+      }
+    };
+    draw();
+    for (const b of [like, dislike, later]) this.actions.appendChild(b);
+    // The current state, in the background.
+    getRating(v.id).then((r) => {
+      rating = r;
+      draw();
+    }, () => undefined);
+    watchLaterEntry(v.id).then((e) => {
+      laterEntry = e;
+      draw();
+    }, () => undefined);
   }
 
   override focusDefault(): void {

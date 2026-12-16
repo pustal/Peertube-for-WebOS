@@ -33,8 +33,10 @@ import { KEY, isBack } from '../util/keys';
 import { formatDuration } from '../util/format';
 import { getSettings } from '../settings';
 import {
-  absolute, getCaptions, instanceUrl, resolveVideo,
+  absolute, getCaptions, instanceUrl, reportView, resolveVideo,
 } from '../api/peertube';
+import { reportWatching } from '../api/account';
+import { isSignedIn } from '../api/auth';
 import { SeekPreview } from '../player/seekPreview';
 import { messageOf } from '../api/client';
 import type { Video, VideoCaption, VideoDetails } from '../api/types';
@@ -703,9 +705,26 @@ export class PlayerScreen extends Screen {
 
   /** Saves the position to the watch history (not for live streams). */
   private saveProgress(): void {
-    if (this.video.isLive || this.position() < 1) return;
+    if (this.position() < 1) return;
     this.unsaved = 0;
+    this.reportToInstance();
+    if (this.video.isLive) return;
     recordProgress(this.video, this.position(), this.totalDuration());
+  }
+
+  /**
+   * Tells the instance the video is being watched, as PeerTube's own player
+   * does: it counts the view and, when signed in (to the instance the video
+   * was loaded from), keeps the position in the account's watch history.
+   * Failures are ignored: this must never get in the way of watching.
+   */
+  private reportToInstance(): void {
+    const d = this.details;
+    if (!d) return;
+    const pos = this.position();
+    const done = (): void => undefined;
+    if (isSignedIn() && this.base === instanceUrl()) reportWatching(d.id, pos).then(done, done);
+    else reportView(d.id, pos, this.base).then(done, done);
   }
 
   private togglePlay(): void {

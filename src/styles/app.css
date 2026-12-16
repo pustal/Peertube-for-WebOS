@@ -1618,3 +1618,18 @@ body.no-sidebar .content {
 .ctrl.disabled {
   opacity: 0.35;
 }
+
+/* Sign-in dialog. */
+.sign-in {
+  width: 48rem;
+}
+.sign-in .field {
+  margin-top: 1.25rem;
+}
+.sign-in .setup-status {
+  margin-top: 1rem;
+}
+/* Text fields inside dialogs stand out from the dialog's own surface. */
+.dialog-panel .field-input {
+  background: var(--surface-2);
+}

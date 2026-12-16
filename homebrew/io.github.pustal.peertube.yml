@@ -30,7 +30,8 @@ screenshots:
 description: |
   An unofficial client for [PeerTube](https://joinpeertube.org), the
   federated video platform, made for the TV remote and careful with the TV's
-  small storage. No account needed.
+  small storage. No account needed, but you can sign in to use yours
+  (subscriptions, likes, Watch later, playlists).
 
   - Choose any instance, or one of the largest from the public directory
   - Home rows (continue watching, followed channels, live, trending,

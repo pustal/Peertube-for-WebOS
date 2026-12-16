@@ -10,6 +10,9 @@ import { Screen } from '../ui/router';
 import { h, icon } from '../util/dom';
 import { Grid } from '../ui/grid';
 import { toast } from '../ui/overlay';
+import { isSubscribed, subscribe, unsubscribe } from '../api/account';
+import { isSignedIn } from '../api/auth';
+import { messageOf } from '../api/client';
 import {
   actorName, lazyImage, playlistCard, videoCard,
 } from '../ui/cards';
@@ -17,7 +20,7 @@ import { createRow } from '../ui/row';
 import { focusFirst } from '../nav/focus';
 import { bindImage } from '../cache/imageCache';
 import {
-  SORT_LABELS, channelPlaylists, channelVideosAnywhere, instanceUrl, resolveChannel, type VideoSort,
+  SORT_LABELS, channelHandle, channelPlaylists, channelVideosAnywhere, instanceUrl, resolveChannel, type VideoSort,
 } from '../api/peertube';
 import { avatarUrl, bannerUrl } from '../api/media';
 import type {
@@ -65,7 +68,7 @@ export class ChannelScreen extends Screen {
     });
 
     this.followButton = h('div', { class: 'button primary focusable', onSelect: () => this.toggleFollow() });
-    this.updateFollowButton();
+    this.refreshFollow();
     for (const sort of SORTS) {
       this.sortButtons.set(sort, h('div', {
         class: 'button ghost toggle focusable' + (sort === this.sort ? ' on' : ''),
@@ -123,13 +126,52 @@ export class ChannelScreen extends Screen {
     if (banner) bindImage(this.backdrop, banner, { width: 1280, quality: 0.8, persist: false, eager: true });
   }
 
-  /** Follows or unfollows the channel (on this TV). */
-  private toggleFollow(): void {
-    if (isFollowing(this.channel)) {
+  /**
+   * Whether the channel is followed: the account's subscription when
+   * signed in, else the list kept on the TV.
+   */
+  private following = false;
+  /** Bumped per check, so a slow answer can't overwrite a newer state. */
+  private followCheck = 0;
+
+  /** Reads the follow state (from the account when signed in). */
+  private async refreshFollow(): Promise<void> {
+    const mine = ++this.followCheck;
+    if (!isSignedIn()) {
+      this.following = isFollowing(this.channel);
+      this.updateFollowButton();
+      return;
+    }
+    try {
+      const subscribed = await isSubscribed(channelHandle(this.channel));
+      if (mine !== this.followCheck || this.destroyed) return;
+      this.following = subscribed;
+    } catch (e) {
+      this.following = false;
+    }
+    this.updateFollowButton();
+  }
+
+  /** Follows or unfollows the channel: with the account, or on the TV. */
+  private async toggleFollow(): Promise<void> {
+    const name = actorName(this.channel);
+    if (isSignedIn()) {
+      const handle = channelHandle(this.channel);
+      try {
+        if (this.following) await unsubscribe(handle);
+        else await subscribe(handle);
+        this.following = !this.following;
+        toast(this.following ? `Subscribed to ${name}` : `Unsubscribed from ${name}`);
+      } catch (err: unknown) {
+        toast(`Couldn't change the subscription: ${messageOf(err)}`, 'error');
+      }
+    } else if (this.following) {
       unfollow(this.channel);
-      toast(`Stopped following ${actorName(this.channel)}`);
+      this.following = false;
+      toast(`Stopped following ${name}`);
     } else if (follow(this.channel)) {
-      toast(`Following ${actorName(this.channel)}. Its new videos appear on Home and under Following.`);
+      this.following = true;
+      toast(`Following ${name}. Its new videos appear on Home and under Following.`);
     } else {
       toast(`You can follow up to ${MAX_CHANNELS} channels. Unfollow one first.`, 'error');
     }
@@ -137,11 +179,12 @@ export class ChannelScreen extends Screen {
   }
 
   private updateFollowButton(): void {
-    const on = isFollowing(this.channel);
+    const on = this.following;
+    const words = isSignedIn() ? ['Subscribed', 'Subscribe'] : ['Following', 'Follow'];
     this.followButton.className = `button ${on ? 'ghost' : 'primary'} focusable${this.followButton.classList.contains('focused') ? ' focused' : ''}`;
     this.followButton.innerHTML = '';
     this.followButton.appendChild(icon(on ? 'check' : 'plus'));
-    this.followButton.appendChild(document.createTextNode(on ? 'Following' : 'Follow'));
+    this.followButton.appendChild(document.createTextNode(on ? words[0] : words[1]));
   }
 
   /** Changes the sort order and reloads the grid. */

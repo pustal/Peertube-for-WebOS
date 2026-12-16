@@ -5,7 +5,9 @@
  * Every list honours the sensitive-content setting (`nsfw` parameter), so
  * screens don't have to.
  */
-import { ApiError, getJson, type Query } from './client';
+import {
+  ApiError, getJson, request, type Query,
+} from './client';
 import type {
   ActorImage, ActorSummary, PlaylistElement, ResultList, ServerConfig, Storyboard, Video, VideoCaption, VideoChannel,
   VideoDetails, VideoPlaylist,
@@ -151,6 +153,15 @@ export function getCaptions(idOrUuid: string | number, base?: string): Promise<V
 export function getStoryboards(idOrUuid: string | number, base?: string): Promise<Storyboard[]> {
   return getJson<{ storyboards?: Storyboard[] }>(api(`/videos/${encodeURIComponent(String(idOrUuid))}/storyboards`, base))
     .then((r) => r.storyboards || []);
+}
+
+/**
+ * Tells an instance that a video is being watched, as PeerTube's own player
+ * does: it counts the view (once per viewer and video).
+ * @param base  the instance the video was loaded from
+ */
+export function reportView(videoId: number, seconds: number, base?: string): Promise<unknown> {
+  return request('POST', api(`/videos/${videoId}/views`, base), { json: { currentTime: Math.floor(seconds) } });
 }
 
 /** A channel's handle as the API expects it: "name@host". */
