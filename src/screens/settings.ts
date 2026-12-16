@@ -18,6 +18,9 @@ import { getServerConfig } from '../session';
 import { instanceUrl } from '../api/peertube';
 import { formatBytes } from '../util/format';
 import { isSignedIn, signOut, signedInAs } from '../api/auth';
+import {
+  forgetInstance, instancesFull, savedInstances, type SavedInstance,
+} from '../instances';
 import { showSignIn } from '../ui/signIn';
 import { focusFirst } from '../nav/focus';
 
@@ -47,13 +50,13 @@ const SUBTITLE_LANGUAGES: ReadonlyArray<Option<string>> = [
 type ChoiceKey = { [K in keyof Settings]: Settings[K] extends string | number | boolean ? K : never }[keyof Settings];
 
 export class SettingsScreen extends Screen {
-  private readonly opts: { onChangeInstance: () => void };
+  private readonly opts: SettingsOptions;
   private usageText: HTMLElement | null = null;
   private usageBar: HTMLElement | null = null;
   private historyValue: HTMLElement | null = null;
 
-  /** @param opts.onChangeInstance  goes back to the setup screen */
-  constructor(opts: { onChangeInstance: () => void }) {
+  /** @param opts  see {@link SettingsOptions} */
+  constructor(opts: SettingsOptions) {
     super();
     this.section = 'settings';
     this.opts = opts;
@@ -119,27 +122,22 @@ export class SettingsScreen extends Screen {
     });
     this.historyValue = history.querySelector<HTMLElement>('.setting-value');
 
+    // The current instance, above the list of saved ones.
+    const instanceHead: HTMLElement[] = [
+      h('h2', { class: 'settings-heading' }, 'Instance'),
+      h('div', { class: 'server-card' }, [
+        h('div', { class: 'server-url' }, cfg ? cfg.instance.name : instanceUrl()),
+        h('div', { class: 'server-meta' }, [
+          h('span', null, instanceUrl().replace(/^https?:\/\//, '')),
+          cfg ? h('span', null, `PeerTube ${cfg.serverVersion}`) : null,
+        ]),
+      ]),
+      h('h2', { class: 'settings-heading' }, 'Saved instances'),
+    ];
+
     this.el.appendChild(h('h1', { class: 'page-title' }, 'Settings'));
     this.el.appendChild(h('div', { class: 'settings-columns' }, [
-      h('div', { class: 'settings-col nav-group nav-zone' }, [
-        h('h2', { class: 'settings-heading' }, 'Instance'),
-        h('div', { class: 'server-card' }, [
-          h('div', { class: 'server-url' }, cfg ? cfg.instance.name : instanceUrl()),
-          h('div', { class: 'server-meta' }, [
-            h('span', null, instanceUrl().replace(/^https?:\/\//, '')),
-            cfg ? h('span', null, `PeerTube ${cfg.serverVersion}`) : null,
-          ]),
-        ]),
-        this.line('Change instance', () => '', async () => {
-          const ok = await confirmDialog({
-            title: 'Change instance?',
-            message: 'You will go back to the instance list. Settings and watch history are kept.',
-            confirm: 'Change instance',
-            safe: true,
-          });
-          if (ok) this.opts.onChangeInstance();
-        }),
-
+      h('div', { class: 'settings-col nav-group nav-zone' }, instanceHead.concat(this.instanceLines(), [
         h('h2', { class: 'settings-heading' }, 'Account'),
         isSignedIn()
           ? this.line('Sign out', () => signedInAs(), async () => {
@@ -181,8 +179,8 @@ export class SettingsScreen extends Screen {
         this.choice('Skip back', 'skipBack', [5, 10, 15, 30].map((n) => ({ label: `${n} seconds`, value: n }))),
         this.choice('Skip forward', 'skipForward', [10, 15, 30, 60].map((n) => ({ label: `${n} seconds`, value: n }))),
         this.choice('Remember where I stopped', 'rememberProgress', onOff,
-          'Kept on this TV only, for Resume and “Continue watching”.'),
-      ]),
+          'Kept on this TV, for Resume and “Continue watching”. When signed in, your account’s position (from any device) is used too.'),
+      ])),
       h('div', { class: 'settings-col nav-group nav-zone' }, [
         h('h2', { class: 'settings-heading' }, 'Storage'),
         h('div', { class: 'usage' }, [h('div', { class: 'usage-track' }, this.usageBar), this.usageText]),
@@ -235,6 +233,62 @@ export class SettingsScreen extends Screen {
     this.refreshUsage();
   }
 
+  /**
+   * A line per saved instance (OK opens its actions: switch, sign out,
+   * remove) and "Add an instance".
+   */
+  private instanceLines(): HTMLElement[] {
+    const current = instanceUrl();
+    const lines = savedInstances().map((inst) => this.line(
+      inst.name,
+      () => (inst.url === current ? 'Current' : (isSignedIn(inst.url) ? signedInAs(inst.url) : '')),
+      () => this.instanceActions(inst),
+      `${inst.url.replace(/^https?:\/\//, '')}${isSignedIn(inst.url) ? ` · signed in as ${signedInAs(inst.url)}` : ''}`,
+    ));
+    if (!instancesFull()) {
+      lines.push(this.line('Add an instance', () => '', () => this.opts.onAddInstance(),
+        'Each instance gets a tab in the sidebar, with its own sign-in.'));
+    }
+    return lines;
+  }
+
+  /** The actions for one saved instance. */
+  private async instanceActions(inst: SavedInstance): Promise<void> {
+    const isCurrent = inst.url === instanceUrl();
+    type Action = 'switch' | 'signout' | 'remove';
+    const options: Array<Option<Action>> = [];
+    if (!isCurrent) options.push({ label: `Switch to ${inst.name}`, value: 'switch' });
+    if (isSignedIn(inst.url)) options.push({ label: 'Sign out', value: 'signout', hint: signedInAs(inst.url) });
+    options.push({ label: 'Remove from the TV', value: 'remove' });
+    const action = await chooseOption<Action>({ title: inst.name, options });
+    if (action === 'switch') {
+      this.opts.onSwitchInstance(inst.url);
+    } else if (action === 'signout') {
+      await signOut(inst.url);
+      toast(`Signed out of ${inst.name}`);
+      this.rerender();
+    } else if (action === 'remove') {
+      const ok = await confirmDialog({
+        title: `Remove ${inst.name}?`,
+        message: 'Its tab goes away and you are signed out of it on this TV. Its watch history on the TV is kept, should you add it again.',
+        confirm: 'Remove',
+        safe: true,
+      });
+      if (!ok) return;
+      await signOut(inst.url);
+      forgetInstance(inst.url);
+      toast(`Removed ${inst.name}`);
+      if (!isCurrent) {
+        this.rerender();
+        return;
+      }
+      // The current instance went away: open another saved one, or the picker.
+      const next = savedInstances()[0];
+      if (next) this.opts.onSwitchInstance(next.url);
+      else this.opts.onNoInstance();
+    }
+  }
+
   /** Draws the screen again (after signing in or out) and highlights its first line. */
   private rerender(): void {
     this.el.innerHTML = '';
@@ -254,6 +308,16 @@ export class SettingsScreen extends Screen {
       : `Not storing images. ${formatBytes(st.memoryBytes)} in memory.`;
     if (!st.persistent && st.budgetBytes) this.usageText.textContent += ' (storage unavailable, using memory)';
   }
+}
+
+/** What Settings asks the app to do with instances. */
+export interface SettingsOptions {
+  /** Opens the instance picker to add one. */
+  onAddInstance: () => void;
+  /** Switches to a saved instance. */
+  onSwitchInstance: (url: string) => void;
+  /** No instance is left (the current one was removed): back to the picker. */
+  onNoInstance: () => void;
 }
 
 /** "None" / "1 channel" / "12 channels". */

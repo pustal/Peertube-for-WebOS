@@ -20,6 +20,9 @@ import { bindImage } from '../cache/imageCache';
 import { channelVideosAnywhere, instanceUrl, resolveVideo } from '../api/peertube';
 import { thumbnailUrl } from '../api/media';
 import { messageOf } from '../api/client';
+import { saveToPlaylist } from '../ui/saveToPlaylist';
+import { openComments } from '../ui/comments';
+import { commentsOpen } from '../api/comments';
 import type { Video, VideoDetails } from '../api/types';
 import { resumePosition } from '../history';
 import {
@@ -100,6 +103,11 @@ export class VideoScreen extends Screen {
     this.updateActions(v);
     this.addAccountButtons(v);
 
+    if (commentsOpen(v)) {
+      this.actions.appendChild(h('div', {
+        class: 'button ghost focusable extra', onSelect: () => openComments(v, this.base),
+      }, [icon('comment'), 'Comments']));
+    }
     const description = markdownToText(v.description || v.truncatedDescription);
     if (description) {
       this.body.appendChild(h('p', { class: 'detail-text' }, description));
@@ -147,7 +155,7 @@ export class VideoScreen extends Screen {
         : 'This video is not ready to play yet (the instance may still be processing it).'));
       return;
     }
-    const resume = v.isLive ? 0 : resumePosition(v.uuid);
+    const resume = v.isLive ? 0 : resumePosition(v);
     if (resume) {
       this.actions.appendChild(h('div', {
         class: 'button primary focusable',
@@ -178,6 +186,7 @@ export class VideoScreen extends Screen {
     const like = h('div', { class: 'button ghost focusable extra' });
     const dislike = h('div', { class: 'button ghost focusable extra' });
     const later = h('div', { class: 'button ghost focusable extra' });
+    const save = h('div', { class: 'button ghost focusable extra', onSelect: () => saveToPlaylist(v.id) }, [icon('list'), 'Save']);
     const draw = (): void => {
       const set = (el: HTMLElement, name: IconName, text: string, on: boolean): void => {
         el.innerHTML = '';
@@ -224,7 +233,7 @@ export class VideoScreen extends Screen {
       }
     };
     draw();
-    for (const b of [like, dislike, later]) this.actions.appendChild(b);
+    for (const b of [like, dislike, later, save]) this.actions.appendChild(b);
     // The current state, in the background.
     getRating(v.id).then((r) => {
       rating = r;

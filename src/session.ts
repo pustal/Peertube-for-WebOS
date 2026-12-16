@@ -5,6 +5,7 @@
 import { getConfig, normalizeInstanceUrl } from './api/peertube';
 import type { ServerConfig } from './api/types';
 import { getSettings, updateSettings } from './settings';
+import { rememberInstance } from './instances';
 
 /** The instance's configuration, once connected. */
 let config: ServerConfig | null = null;
@@ -46,6 +47,7 @@ export async function connectTo(input: string): Promise<ServerConfig> {
     throw new Error(`${url.replace(/^https?:\/\//, '')} is not a PeerTube instance.`);
   }
   updateSettings({ instanceUrl: url });
+  rememberInstance(url, cfg);
   config = cfg;
   for (const fn of listeners) fn(cfg);
   return cfg;

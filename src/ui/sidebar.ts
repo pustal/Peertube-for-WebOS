@@ -1,13 +1,23 @@
 /**
  * Left navigation rail. Collapsed to icons; widens to show labels while the
  * highlight is inside it.
+ *
+ * Under the sections it holds a tab for every saved instance (see
+ * instances.ts): its logo (or initial), a dot when signed in there, and
+ * "Add instance" at the end. Choosing a tab switches to that instance.
  */
 import {
-  brandMark, h, icon, type IconName,
+  brandMark, clear, h, icon, type IconName,
 } from '../util/dom';
-import { onFocusChange } from '../nav/focus';
+import { focus, onFocusChange } from '../nav/focus';
+import { bindImage } from '../cache/imageCache';
 import { meta } from '../nav/meta';
 import { openSection, type SectionId } from './navigate';
+import {
+  instancesFull, onInstancesChange, savedInstances, type SavedInstance,
+} from '../instances';
+import { isSignedIn, onSessionChange, signedInAs } from '../api/auth';
+import { getSettings, onSettingsChange } from '../settings';
 
 const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; icon: IconName }> = [
   { id: 'home', label: 'Home', icon: 'home' },
@@ -18,12 +28,23 @@ const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; icon: IconName }> 
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
+/** What the rail asks the app to do. */
+export interface SidebarActions {
+  /** Switch to a saved instance. */
+  onSwitch: (url: string) => void;
+  /** Add (connect to) another instance. */
+  onAdd: () => void;
+}
+
 export class Sidebar {
   readonly el: HTMLElement;
   private readonly items = new Map<SectionId, HTMLElement>();
   private readonly instanceLabel: HTMLElement;
+  private readonly tabs: HTMLElement;
+  private readonly actions: SidebarActions;
 
-  constructor() {
+  constructor(actions: SidebarActions) {
+    this.actions = actions;
     const list = SECTIONS.map((s) => {
       const item = h('div', {
         class: 'nav-item focusable',
@@ -34,21 +55,81 @@ export class Sidebar {
       return item;
     });
     this.instanceLabel = h('span', { class: 'brand-sub' });
+    this.tabs = h('div', { class: 'instance-tabs scroll-y' });
     this.el = h('nav', { class: 'sidebar nav-group nav-zone no-scroll' }, [
       h('div', { class: 'brand' }, [
         brandMark(),
         h('span', { class: 'brand-words' }, [h('span', { class: 'brand-word' }, 'PeerTube'), this.instanceLabel]),
       ]),
       h('div', { class: 'nav-list' }, list),
+      h('div', { class: 'nav-divider' }),
+      this.tabs,
     ]);
     onFocusChange((el) => {
       this.el.classList.toggle('expanded', this.el.contains(el));
     });
+    const redraw = (): void => this.renderTabs();
+    onInstancesChange(redraw);
+    onSessionChange(redraw);
+    onSettingsChange((next, prev) => {
+      if (next.instanceUrl !== prev.instanceUrl) redraw();
+    });
+    this.renderTabs();
   }
 
   /** Shows the instance's name under the logo. */
   setInstanceName(name: string): void {
     this.instanceLabel.textContent = name;
+  }
+
+  /** Draws a tab per saved instance, and "Add instance". */
+  private renderTabs(): void {
+    const focusedUrl = this.focusedTabUrl();
+    clear(this.tabs);
+    const current = getSettings().instanceUrl;
+    for (const inst of savedInstances()) {
+      const tab = this.tab(inst, inst.url === current);
+      this.tabs.appendChild(tab);
+      // The highlighted tab was redrawn: move the highlight to its new element.
+      if (focusedUrl === inst.url) focus(tab, { scroll: false });
+    }
+    if (!instancesFull()) {
+      this.tabs.appendChild(h('div', {
+        class: 'nav-item instance-tab add-tab focusable', onSelect: () => this.actions.onAdd(),
+      }, [h('span', { class: 'tab-logo' }, icon('plus')), h('span', { class: 'nav-label' }, 'Add instance')]));
+    }
+  }
+
+  /** The URL of the tab that has the highlight, to keep it across redraws. */
+  private focusedTabUrl(): string | null {
+    const f = this.tabs.querySelector<HTMLElement>('.focused');
+    return f && f.dataset.url ? f.dataset.url : null;
+  }
+
+  /** One instance tab. */
+  private tab(inst: SavedInstance, active: boolean): HTMLElement {
+    const user = signedInAs(inst.url);
+    const initial = (inst.name || inst.url.replace(/^https?:\/\//, '')).charAt(0).toUpperCase();
+    let logo: HTMLElement = h('span', { class: 'tab-initial' }, initial);
+    if (inst.avatar) {
+      // Through the bounded image cache, like every other image.
+      const img = h('img', { class: 'tab-logo-img', alt: '' });
+      bindImage(img, inst.avatar, { width: 96, eager: true });
+      logo = img;
+    }
+    return h('div', {
+      class: `nav-item instance-tab focusable${active ? ' active' : ''}`,
+      dataset: { url: inst.url },
+      onSelect: () => {
+        if (!active) this.actions.onSwitch(inst.url);
+      },
+    }, [
+      h('span', { class: 'tab-logo' }, [logo, isSignedIn(inst.url) ? h('span', { class: 'tab-dot' }) : null]),
+      h('span', { class: 'nav-label tab-label' }, [
+        h('span', { class: 'tab-name' }, inst.name),
+        h('span', { class: 'tab-sub' }, user ? `Signed in as ${user}` : inst.url.replace(/^https?:\/\//, '')),
+      ]),
+    ]);
   }
 
   /** Marks a section as active; entering the rail lands on it. */

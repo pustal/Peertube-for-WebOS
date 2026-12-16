@@ -74,11 +74,8 @@ async function watchLaterId(): Promise<number | null> {
 export async function watchLaterEntry(videoId: number): Promise<number | null> {
   const playlistId = await watchLaterId();
   if (playlistId === null) return null;
-  const res = await authedJson<Record<string, Array<{ playlistId: number; playlistElementId: number }>>>(
-    'GET', '/users/me/video-playlists/videos-exist', { query: { videoIds: videoId } },
-  );
-  const entry = (res[String(videoId)] || []).filter((e) => e.playlistId === playlistId)[0];
-  return entry ? entry.playlistElementId : null;
+  const found = await playlistsWith(videoId);
+  return found[playlistId] === undefined ? null : found[playlistId];
 }
 
 /**
@@ -88,14 +85,14 @@ export async function watchLaterEntry(videoId: number): Promise<number | null> {
 export async function addToWatchLater(videoId: number): Promise<void> {
   const playlistId = await watchLaterId();
   if (playlistId === null) throw new Error('This instance has no “Watch later” playlist.');
-  await authed('POST', `/video-playlists/${playlistId}/videos`, { json: { videoId } });
+  await addToPlaylist(playlistId, videoId);
 }
 
 /** Removes a video's entry from "Watch later". */
 export async function removeFromWatchLater(elementId: number): Promise<void> {
   const playlistId = await watchLaterId();
   if (playlistId === null) return;
-  await authed('DELETE', `/video-playlists/${playlistId}/videos/${elementId}`);
+  await removeFromPlaylist(playlistId, elementId);
 }
 
 /** The account's playlists, including private ones and "Watch later". */
@@ -124,4 +121,58 @@ export async function ownPlaylistVideos(uuid: string, page: Page): Promise<Resul
     query: { start: page.start, count: page.count },
   });
   return { total: res.total, data: (res.data || []).map((e) => e.video).filter((v): v is Video => !!v) };
+}
+
+/**
+ * The account's watch history, most recent first. Each video carries
+ * `userHistory` (where the user stopped, on any device).
+ */
+export function watchHistory(page: Page): Promise<ResultList<Video>> {
+  return authedJson<ResultList<Video>>('GET', '/users/me/history/videos', {
+    query: { start: page.start, count: page.count },
+  });
+}
+
+/**
+ * Which of the account's playlists hold a video.
+ * @returns playlist id → the video's element id in it
+ */
+export async function playlistsWith(videoId: number): Promise<Record<number, number>> {
+  const res = await authedJson<Record<string, Array<{ playlistId: number; playlistElementId: number }>>>(
+    'GET', '/users/me/video-playlists/videos-exist', { query: { videoIds: videoId } },
+  );
+  const out: Record<number, number> = {};
+  for (const e of res[String(videoId)] || []) out[e.playlistId] = e.playlistElementId;
+  return out;
+}
+
+/** Adds a video at the end of one of the account's playlists. */
+export async function addToPlaylist(playlistId: number, videoId: number): Promise<void> {
+  await authed('POST', `/video-playlists/${playlistId}/videos`, { json: { videoId } });
+}
+
+/** Removes a video's entry from one of the account's playlists. */
+export async function removeFromPlaylist(playlistId: number, elementId: number): Promise<void> {
+  await authed('DELETE', `/video-playlists/${playlistId}/videos/${elementId}`);
+}
+
+/** Privacy of a new playlist: PeerTube's ids. */
+export type PlaylistPrivacy = 1 | 3;
+
+/**
+ * Creates a playlist on the account. A public one (1) must belong to a
+ * channel, so it goes to the account's first channel; a private one (3)
+ * needs none.
+ * @returns the new playlist's id
+ */
+export async function createPlaylist(name: string, privacy: PlaylistPrivacy): Promise<number> {
+  const fields: Record<string, string> = { displayName: name, privacy: String(privacy) };
+  if (privacy === 1) {
+    const user = await currentUser();
+    const channel = (user.videoChannels || [])[0];
+    if (!channel) throw new Error('A public playlist needs a channel, and this account has none. Make it private instead.');
+    fields.videoChannelId = String(channel.id);
+  }
+  const res = await authedJson<{ videoPlaylist: { id: number } }>('POST', '/video-playlists', { multipart: fields });
+  return res.videoPlaylist.id;
 }

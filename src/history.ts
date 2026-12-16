@@ -80,10 +80,26 @@ function trimVideo(v: Video): Video {
   };
 }
 
-/** The saved position of a video on the current instance, if worth resuming. */
-export function resumePosition(uuid: string): number {
-  const e = find(getSettings().instanceUrl, uuid);
-  return e && e.position >= MIN_RESUME_S ? e.position : 0;
+/**
+ * Where to resume a video, if anywhere worth it.
+ *
+ * When the video came with the signed-in account's own position
+ * (`userHistory`, kept by the instance for every device, this TV included),
+ * that one is used; otherwise the position saved on this TV.
+ * @returns seconds, or 0 to start from the beginning
+ */
+export function resumePosition(video: Video): number {
+  const duration = video.duration || 0;
+  const usable = (pos: number): boolean => pos >= MIN_RESUME_S && (!duration || pos < duration - END_MARGIN_S);
+  if (video.userHistory) {
+    // The account's position wins: the TV reports to it as well, and it
+    // knows about other devices. Finished (or barely started) means 0.
+    const server = Math.floor(video.userHistory.currentTime || 0);
+    return usable(server) ? server : 0;
+  }
+  if (!getSettings().rememberProgress) return 0;
+  const e = find(getSettings().instanceUrl, video.uuid);
+  return e && usable(e.position) ? e.position : 0;
 }
 
 function find(instance: string, uuid: string): HistoryEntry | undefined {

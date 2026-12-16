@@ -15,9 +15,9 @@ import { bindImage } from '../cache/imageCache';
 import { listPlaylists, listVideos, type ListOptions } from '../api/peertube';
 import { playlistThumbnailUrl, thumbnailUrl } from '../api/media';
 import type { Video, VideoPlaylist } from '../api/types';
-import { continueWatching } from '../history';
+import { continueWatching, resumePosition } from '../history';
 import { followingFeed } from '../api/feed';
-import { subscriptionVideos } from '../api/account';
+import { subscriptionVideos, watchHistory } from '../api/account';
 import { isSignedIn } from '../api/auth';
 import { followedChannels } from '../following';
 import { getServerConfig } from '../session';
@@ -29,6 +29,26 @@ import {
 const ROW_SIZE = 20;
 /** Marquee updates wait this long, so holding an arrow key doesn't load every backdrop. */
 const MARQUEE_DELAY_MS = 180;
+
+/** Most videos in "Continue watching". */
+const RESUME_ROW_SIZE = 20;
+
+/**
+ * Partly watched videos: the account's (any device) when signed in, then
+ * the ones saved on this TV that the account doesn't list.
+ */
+async function continueWatchingVideos(): Promise<Video[]> {
+  let fromAccount: Video[] = [];
+  if (isSignedIn()) {
+    try {
+      fromAccount = (await watchHistory({ start: 0, count: 40 })).data.filter((v) => !v.isLive && resumePosition(v) > 0);
+    } catch (e) { /* the TV's list alone */ }
+  }
+  const seen: Record<string, true> = {};
+  for (const v of fromAccount) seen[v.uuid] = true;
+  const local = continueWatching().map((e) => e.video).filter((v) => !seen[v.uuid]);
+  return fromAccount.concat(local).slice(0, RESUME_ROW_SIZE);
+}
 
 /**
  * The newest videos of the account's subscriptions (when signed in) and of
@@ -101,7 +121,7 @@ export class HomeScreen extends Screen {
     const cfg = getServerConfig();
     const instanceName = cfg ? cfg.instance.name : 'this instance';
     const rows: Row[] = [
-      { el: this.resumeHolder, ready: Promise.resolve(this.renderResumeRow()) },
+      { el: this.resumeHolder, ready: this.renderResumeRow() },
       createRow<Video>({
         title: 'From channels you follow',
         kind: 'video',
@@ -148,24 +168,28 @@ export class HomeScreen extends Screen {
   }
 
   /**
-   * (Re)builds "Continue watching" from the watch history, when it changed.
+   * (Re)builds "Continue watching": the account's partly watched videos
+   * (from any device) when signed in, then those saved on this TV. Built
+   * off screen and swapped in when ready, so it doesn't flicker; skipped
+   * when nothing changed.
    * @returns the number of videos in it
    */
-  private renderResumeRow(): number {
-    const entries = continueWatching();
-    const key = entries.map((e) => `${e.uuid}:${e.position}`).join(',');
-    if (key === this.resumeKey && this.resumeHolder.firstChild) return entries.length;
+  private async renderResumeRow(): Promise<number> {
+    const videos = await continueWatchingVideos();
+    if (this.destroyed) return 0;
+    const key = videos.map((v) => `${v.uuid}:${resumePosition(v)}`).join(',');
+    if (key === this.resumeKey && this.resumeHolder.firstChild) return videos.length;
     this.resumeKey = key;
-    const focused = getFocused();
-    const hadFocus = !!focused && this.resumeHolder.contains(focused);
-    clear(this.resumeHolder);
     const row = createRow<Video>({
       title: 'Continue watching',
       kind: 'video',
       render: (v) => videoCard(v),
       onFocusItem: (card) => this.showInMarquee(card),
-      items: entries.map((e) => e.video),
+      items: videos,
     });
+    const focused = getFocused();
+    const hadFocus = !!focused && this.resumeHolder.contains(focused);
+    clear(this.resumeHolder);
     this.resumeHolder.appendChild(row.el);
     // The highlighted card was replaced: highlight the new row (or the next one).
     if (hadFocus) {
@@ -174,7 +198,7 @@ export class HomeScreen extends Screen {
       // A row appeared above the highlight: scroll it back into place.
       ensureVisible(focused);
     }
-    return entries.length;
+    return videos.length;
   }
 
   /** Back from a video: the resume points may have changed. */

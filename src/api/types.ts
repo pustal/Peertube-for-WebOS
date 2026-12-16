@@ -81,6 +81,12 @@ export interface Video {
   state?: Constant;
   channel: ActorSummary;
   account: ActorSummary;
+  /**
+   * Where the signed-in user stopped watching, on any device (only in
+   * answers to requests made with the account's token, when its watch
+   * history is on).
+   */
+  userHistory?: { currentTime: number } | null;
 }
 
 /** One playable file of a video. */
@@ -116,6 +122,30 @@ export interface VideoDetails extends Video {
   files?: VideoFile[];
   streamingPlaylists?: StreamingPlaylist[];
   downloadEnabled?: boolean;
+  /** Comments: 1 = on, 2 = off, 3 = held for review (PeerTube 6.2+). */
+  commentsPolicy?: Constant;
+  /** Comments on or off (before PeerTube 6.2). */
+  commentsEnabled?: boolean;
+}
+
+/** A comment (in a thread list, or a reply). */
+export interface VideoComment {
+  id: number;
+  threadId: number;
+  /** HTML (already sanitised by PeerTube). */
+  text: string;
+  createdAt: string;
+  isDeleted: boolean;
+  /** Replies under this comment (thread starts only). */
+  totalReplies?: number;
+  /** Null for a deleted comment. */
+  account: ActorSummary | null;
+}
+
+/** A comment and its replies (GET /videos/{id}/comment-threads/{threadId}). */
+export interface CommentTree {
+  comment: VideoComment;
+  children: CommentTree[];
 }
 
 /** A subtitle track (GET /api/v1/videos/{id}/captions). */
@@ -203,6 +233,8 @@ export interface ServerConfig {
     shortDescription?: string;
     /** What the instance does with sensitive videos for visitors. */
     defaultNSFWPolicy?: 'do_not_list' | 'blur' | 'display';
+    /** The instance's own logo, in several sizes (recent versions). */
+    avatars?: ActorImage[];
   };
   search?: {
     remoteUri?: { users: boolean; anonymous: boolean };

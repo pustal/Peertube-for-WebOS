@@ -10,7 +10,7 @@ It was inspired by the Android clients [PeerIcheTV](https://github.com/alex-rek/
 
 If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 
-> **Status: 0.4.** See [Roadmap](#roadmap) for what comes next.
+> **Status: 0.5.** Everything planned so far is in; see [Ideas](#ideas) for what could come next.
 
 ## Screenshots
 
@@ -28,12 +28,14 @@ If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 
 ## Features
 
-- **Choose an instance**: type its address, or pick one of the largest instances from the public directory at [instances.joinpeertube.org](https://instances.joinpeertube.org) (instances that declare themselves adult-only are left out). Change it any time in Settings.
+- **Choose an instance**: type its address, or pick one of the largest instances from the public directory at [instances.joinpeertube.org](https://instances.joinpeertube.org) (instances that declare themselves adult-only are left out).
+- **Instance tabs**: every instance you connect to gets a tab in the sidebar, under the sections, with its logo, and a green dot when you're signed in there. Choose a tab to switch; **Add instance** at the end adds another (up to 12). Each instance keeps its own sign-in and its own watch history on the TV, so you can be signed in to several at once. Settings → Saved instances switches, signs out of, or removes them.
 - **Home**: Continue watching, From channels you follow, Live now, Trending, Recently added, the instance's own videos and Most liked. The large banner at the top describes whatever card is highlighted.
 - **Videos** and **Live**: every video (or live stream) the instance knows, sorted by trending, date, likes or views, from all instances or only this one. Pages load as you scroll.
 - **Search** for videos and channels on the instance, or on **all of PeerTube** with [Sepia Search](https://sepiasearch.org) (the choice is remembered). Videos and channels found elsewhere open from their own instance.
 - **Following**: follow channels from any instance with the **Follow** button on their page. Their newest videos are merged into one feed under **Following** and on Home. Followed channels are kept on the TV (up to 200), so no account is needed, and they stay when you change instance.
 - **Video page**: title, channel, views, date, likes, description (with a scrollable "Full description" for long ones), category, language, licence and tags, and more videos from the same channel.
+- **Comments**: the video page's **Comments** button opens them, newest first; OK on a comment shows its replies. Signed in, you can write a comment or reply.
 - **Channel page**: banner, avatar, followers, description, Follow, its playlists, and every video, sorted by date, views or likes.
 - **Playlists**: on Home, in Search and on channel pages. A playlist's page lists its videos, with **Play all** and **Shuffle** (up to 200 videos queued).
 - **Player**:
@@ -47,10 +49,10 @@ If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 - **Sensitive videos** are hidden by default (Settings → Sensitive videos).
 - **Account** (optional, Settings → Account → Sign in): sign in to the instance with your username and password (and two-factor code, if your account uses one). Then:
   - **Subscribe** on channel pages instead of Follow; **Following** shows your subscriptions, your playlists (with Watch later) and the newest videos of your subscriptions, and Home's "From channels you follow" includes them. Channels followed on the TV before signing in can be moved to your account with one button.
-  - **Like**, **Dislike** and **Watch later** on video pages.
-  - What you watch goes into your account's watch history (if it is on), so the website can resume there too.
+  - **Like**, **Dislike**, **Watch later** and **Save** (add to, or remove from, any of your playlists, or make a new one, private or public) on video pages.
+  - What you watch goes into your account's watch history (if it is on), and **Resume** and **Continue watching** use your account's position, so you can stop on your phone and carry on on the TV, and the other way round.
 
-  Only the access tokens the instance hands back are kept on the TV, never the password; Sign out revokes them. A session belongs to one instance: changing instance signs you out.
+  Only the access tokens the instance hands back are kept on the TV, never the password; Sign out revokes them. Every instance tab has its own sign-in.
 - **Magic Remote**: point and click works alongside the D-pad.
 - **About** (Settings): the version, and links to the project on GitHub and to Ko-fi, as QR codes (or opened in the TV's browser).
 
@@ -80,7 +82,7 @@ and install **PeerTube** from the list.
 Download the `.ipk` from the [releases](https://github.com/pustal/Peertube-for-WebOS/releases) and install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or with the CLI:
 
 ```sh
-npx ares-install -d tv io.github.pustal.peertube_0.4.0_all.ipk
+npx ares-install -d tv io.github.pustal.peertube_0.5.0_all.ipk
 ```
 
 The app needs webOS 4 (2018) or newer.
@@ -117,7 +119,7 @@ The icons are drawn by `npm run icons` (needs Python and Pillow).
 ```
 src/
   main.ts            start-up, keys, screen wiring
-  api/               PeerTube REST API (types, client, endpoints, sign-in and account, Sepia Search, following feed, instance directory, image URLs)
+  api/               PeerTube REST API (types, client, endpoints, sign-in and account, comments, Sepia Search, following feed, instance directory, image URLs)
   cache/             bounded thumbnail cache
   nav/               spatial navigation for the remote
   player/            choosing what to play (hls.js, the TV's HLS or files), seek previews
@@ -125,6 +127,7 @@ src/
   ui/                router, sidebar, cards, rows, grids, dialogs
   util/              DOM helpers, keys, formatting
   following.ts       followed channels (on the TV)
+  instances.ts       saved instances (the sidebar's tabs)
   history.ts         watch progress (on the TV)
   session.ts         the chosen instance
   settings.ts        user settings
@@ -132,11 +135,11 @@ src/
 
 The app is TypeScript in strict mode, without a UI framework (TVs have slow CPUs and little RAM). esbuild bundles it down to Chromium 53.
 
-## Roadmap
+## Ideas
 
-- Comments (reading them on the video page)
-- Adding videos to your own playlists (beyond Watch later)
-- Server-side resume: continuing where you stopped on another device
+- Notifications (new videos, replies) for signed-in accounts
+- Reordering and renaming your playlists from the TV
+- A choice of audio track for videos that have several
 
 ## Licence
 

@@ -66,6 +66,8 @@ export interface RequestOptions {
   json?: unknown;
   /** A body sent as a form (application/x-www-form-urlencoded). */
   form?: Record<string, string>;
+  /** A body sent as multipart/form-data (what PeerTube wants for uploads and playlists). */
+  multipart?: Record<string, string>;
 }
 
 /**
@@ -78,8 +80,13 @@ export function request<T>(method: string, url: string, opts?: RequestOptions): 
   const o = opts || {};
   const full = withQuery(url, o.query);
   const headers: Record<string, string> = Object.assign({ Accept: 'application/json' }, o.headers || {});
-  let body: string | undefined;
-  if (o.json !== undefined) {
+  let body: string | FormData | undefined;
+  if (o.multipart) {
+    // The browser sets the multipart Content-Type with its boundary.
+    const data = new FormData();
+    for (const key of Object.keys(o.multipart)) data.append(key, o.multipart[key]);
+    body = data;
+  } else if (o.json !== undefined) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(o.json);
   } else if (o.form) {

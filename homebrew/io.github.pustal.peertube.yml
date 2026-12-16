@@ -31,15 +31,16 @@ description: |
   An unofficial client for [PeerTube](https://joinpeertube.org), the
   federated video platform, made for the TV remote and careful with the TV's
   small storage. No account needed, but you can sign in to use yours
-  (subscriptions, likes, Watch later, playlists).
+  (subscriptions, likes, Watch later, playlists, resume across devices).
 
-  - Choose any instance, or one of the largest from the public directory
+  - Choose any instance, or one of the largest from the public directory;
+    save several as tabs in the sidebar, each with its own sign-in
   - Home rows (continue watching, followed channels, live, trending,
     recent, most liked), a Videos and a Live section with sorting
   - Search on the instance or on all of PeerTube (Sepia Search)
   - Follow channels from any instance, without an account: their new
     videos in one feed
-  - Video, channel and playlist pages, with Play all and Shuffle
+  - Video, channel and playlist pages, with Play all and Shuffle; comments
   - Player with PeerTube's adaptive HLS stream (hls.js: quick to jump into
     long videos and to resume) or a fixed quality, falling back by itself
     when a stream won't play; seek previews, subtitles, speed, live streams

@@ -135,9 +135,36 @@ export function searchChannels(text: string, page: Page): Promise<ResultList<Vid
   });
 }
 
-/** Everything about one video, including its streams. */
-export function getVideo(idOrUuid: string | number, base?: string): Promise<VideoDetails> {
-  return getJson<VideoDetails>(api(`/videos/${encodeURIComponent(String(idOrUuid))}`, base));
+/**
+ * Supplies the Authorization header for an instance when signed in there
+ * (registered by api/auth.ts, which can't be imported here without a cycle).
+ */
+type AuthProvider = (base: string) => Promise<Record<string, string> | null>;
+let authProvider: AuthProvider = () => Promise.resolve(null);
+
+/** Registers how to get the Authorization header for an instance. */
+export function setAuthProvider(fn: AuthProvider): void {
+  authProvider = fn;
+}
+
+/**
+ * Everything about one video, including its streams. When signed in to the
+ * instance asked, the request carries the account's token, so private and
+ * unlisted videos open and `userHistory` (the resume point saved by the
+ * account, on any device) is included.
+ */
+export async function getVideo(idOrUuid: string | number, base?: string): Promise<VideoDetails> {
+  const b = base || instanceUrl();
+  const url = api(`/videos/${encodeURIComponent(String(idOrUuid))}`, b);
+  const headers = await authProvider(b);
+  if (!headers) return getJson<VideoDetails>(url);
+  try {
+    return await getJson<VideoDetails>(url, undefined, headers);
+  } catch (err: unknown) {
+    // A token the instance no longer accepts must not hide a public video.
+    if (err instanceof ApiError && err.status === 401) return getJson<VideoDetails>(url);
+    throw err;
+  }
 }
 
 /** The subtitles of a video. */

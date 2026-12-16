@@ -20,8 +20,18 @@ import { messageOf } from '../api/client';
 /** How many directory instances to list. */
 const SUGGESTIONS = 30;
 
+/** Options of {@link SetupScreen}. */
+export interface SetupOptions {
+  /** Runs after a successful connection. */
+  onConnected: () => void;
+  /** A message to show straight away (e.g. the saved instance is down). */
+  error?: string;
+  /** Adding another instance (opened over the app; Back cancels). */
+  adding?: boolean;
+}
+
 export class SetupScreen extends Screen {
-  private readonly opts: { onConnected: () => void; error?: string };
+  private readonly opts: SetupOptions;
   private readonly input: HTMLInputElement;
   private readonly button: HTMLElement;
   private readonly status: HTMLElement;
@@ -29,16 +39,16 @@ export class SetupScreen extends Screen {
   private busy = false;
 
   /**
-   * @param opts.onConnected  runs after a successful connection
-   * @param opts.error        a message to show straight away (e.g. the saved instance is down)
+   * @param opts  see {@link SetupOptions}
    */
-  constructor(opts: { onConnected: () => void; error?: string }) {
+  constructor(opts: SetupOptions) {
     super();
     this.opts = opts;
     this.fullscreen = true;
     this.el.classList.add('screen-setup');
 
-    const saved = getSettings().instanceUrl.replace(/^https?:\/\//, '');
+    // Adding another instance starts empty; otherwise the saved one is shown.
+    const saved = opts.adding ? '' : getSettings().instanceUrl.replace(/^https?:\/\//, '');
     this.input = h('input', {
       class: 'field-input focusable',
       type: 'url',
@@ -56,8 +66,10 @@ export class SetupScreen extends Screen {
     this.el.appendChild(h('div', { class: 'setup-columns' }, [
       h('div', { class: 'setup-panel nav-zone' }, [
         h('div', { class: 'setup-brand' }, [brandMark(), h('span', { class: 'setup-word' }, 'PeerTube')]),
-        h('h1', { class: 'setup-title' }, 'Choose an instance'),
-        h('p', { class: 'setup-help' }, 'PeerTube is a network of independent video sites, called instances. You will see the videos of the one you choose, and of the instances it follows.'),
+        h('h1', { class: 'setup-title' }, opts.adding ? 'Add an instance' : 'Choose an instance'),
+        h('p', { class: 'setup-help' }, opts.adding
+          ? 'It gets a tab in the sidebar next to your other instances, with its own sign-in. Back returns without adding.'
+          : 'PeerTube is a network of independent video sites, called instances. You will see the videos of the one you choose, and of the instances it follows. You can add more later; each gets a tab in the sidebar.'),
         h('label', { class: 'field' }, [h('span', { class: 'field-label' }, 'Instance address'), this.input]),
         this.button,
         this.status,

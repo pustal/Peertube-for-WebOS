@@ -71,7 +71,7 @@ export function actorName(a: ActorSummary): string {
  * @param onSelect  what OK does (default: open the video page)
  */
 export function videoCard(video: Video, onSelect?: (v: Video) => void): HTMLElement {
-  const resume = resumePosition(video.uuid);
+  const resume = resumePosition(video);
   const progress = !video.isLive && video.duration && resume ? Math.min(1, resume / video.duration) : 0;
   const sub = [
     actorName(video.channel),

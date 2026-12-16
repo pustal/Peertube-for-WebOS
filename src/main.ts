@@ -13,10 +13,12 @@ import {
 import { Router } from './ui/router';
 import { Sidebar } from './ui/sidebar';
 import { openSection, registerNavigation } from './ui/navigate';
-import { closeTopModal, confirmDialog, hasModal } from './ui/overlay';
+import {
+  closeTopModal, confirmDialog, hasModal, toast,
+} from './ui/overlay';
 import { initImageCache } from './cache/imageCache';
 import { getSettings } from './settings';
-import { onConnected, resume } from './session';
+import { connectTo, onConnected, resume } from './session';
 import { messageOf } from './api/client';
 
 import { BrowseScreen } from './screens/browse';
@@ -33,7 +35,10 @@ import { VideoScreen } from './screens/video';
 const appRoot = document.getElementById('app');
 if (!appRoot) throw new Error('index.html has no #app element');
 
-const sidebar = new Sidebar();
+const sidebar = new Sidebar({
+  onSwitch: (url) => switchInstance(url),
+  onAdd: () => addInstance(),
+});
 const content = h('main', { class: 'content nav-zone' });
 appRoot.appendChild(sidebar.el);
 appRoot.appendChild(content);
@@ -47,12 +52,38 @@ const router = new Router(content, {
   },
 });
 
-/** Shows the instance picker (first run, errors, "Change instance"). */
+/** Shows the instance picker as the only screen (first run, errors). */
 function showSetup(error?: string): void {
   router.reset(new SetupScreen({
     error,
     onConnected: () => openSection('home'),
   }));
+}
+
+/** Opens the instance picker over the current screen, to add an instance (Back cancels). */
+function addInstance(): void {
+  router.push(new SetupScreen({
+    adding: true,
+    onConnected: () => openSection('home'),
+  }));
+}
+
+let switching = false;
+
+/** Switches to a saved instance (its own sign-in comes along) and opens its Home. */
+async function switchInstance(url: string): Promise<void> {
+  if (switching) return;
+  switching = true;
+  const name = url.replace(/^https?:\/\//, '');
+  toast(`Opening ${name}…`);
+  try {
+    await connectTo(url);
+    openSection('home');
+  } catch (err: unknown) {
+    toast(`Couldn't open ${name}: ${messageOf(err)}`, 'error');
+  } finally {
+    switching = false;
+  }
 }
 
 registerNavigation(router, {
@@ -66,7 +97,11 @@ registerNavigation(router, {
   following: () => new FollowingScreen(),
   videos: () => new BrowseScreen('videos'),
   live: () => new BrowseScreen('live'),
-  settings: () => new SettingsScreen({ onChangeInstance: () => showSetup() }),
+  settings: () => new SettingsScreen({
+    onAddInstance: () => addInstance(),
+    onSwitchInstance: (url) => switchInstance(url),
+    onNoInstance: () => showSetup(),
+  }),
 });
 
 // ---------------------------------------------------------------------------
