@@ -7,7 +7,8 @@
  *
  * - `window.AndroidHost`, which it adds (a Java interface): closing the app,
  *   keeping the screen on while a video plays, opening and sharing links,
- *   picture-in-picture, and installing an update (see updates.ts).
+ *   picture-in-picture, the media notification (and lock screen, headset
+ *   buttons) and installing an update (see updates.ts).
  * - `window.peertubeHost`, which this module adds: the wrapper hands it the
  *   remote's keys that a WebView doesn't pass to pages (Back, the media and
  *   colour keys), as the webOS key codes the rest of the app understands,
@@ -42,7 +43,36 @@ interface AndroidHostBridge {
    * lets the app shrink to it by itself when the user leaves while playing.
    */
   setPlayback(playing: boolean, width: number, height: number): void;
+  /**
+   * A video opened in the player: shows the media notification.
+   * @param info  a {@link MediaInfo} as JSON
+   */
+  mediaStart(info: string): void;
+  /** Where the video is, for the notification's play/pause and seek bar (seconds). */
+  mediaState(playing: boolean, position: number, duration: number, rate: number): void;
+  /** The player closed: the notification goes (unless another video follows at once). */
+  mediaStop(): void;
 }
+
+/** What the media notification shows about the video playing. */
+export interface MediaInfo {
+  title: string;
+  /** The channel. */
+  artist: string;
+  /** Thumbnail URL (absolute), or '' for none. */
+  artwork: string;
+  /** Seconds; 0 for a live stream. */
+  duration: number;
+  live: boolean;
+  /** A queue has a video before / after this one. */
+  hasPrevious: boolean;
+  hasNext: boolean;
+  /** Keep playing when the app is left or the screen locks (the setting). */
+  background: boolean;
+}
+
+/** What the notification's (or a headset's) buttons ask of the player. */
+export type MediaCommand = 'play' | 'pause' | 'toggle' | 'back' | 'forward' | 'previous' | 'next' | 'seek';
 
 /** What this page offers the wrapper. */
 interface PageApi {
@@ -59,6 +89,11 @@ interface PageApi {
   updateFailed(message: string): void;
   /** The app entered (true) or left (false) picture-in-picture. */
   pipChanged(inPip: boolean): void;
+  /**
+   * A button of the media notification, the lock screen or a headset.
+   * @param value  seconds, for "seek"
+   */
+  media(command: MediaCommand, value: number): void;
 }
 
 declare global {
@@ -118,6 +153,35 @@ export function reportPlayback(playing: boolean, video: HTMLVideoElement): void 
   if (window.AndroidHost) window.AndroidHost.setPlayback(playing, video.videoWidth, video.videoHeight);
 }
 
+/** Shows the media notification for a video (Android). */
+export function startMediaSession(info: MediaInfo): void {
+  if (window.AndroidHost) window.AndroidHost.mediaStart(JSON.stringify(info));
+}
+
+/** Updates the notification's play/pause button and seek bar. */
+export function updateMediaSession(playing: boolean, position: number, duration: number, rate: number): void {
+  if (window.AndroidHost) window.AndroidHost.mediaState(playing, position, duration, rate);
+}
+
+/** Removes the media notification. */
+export function stopMediaSession(): void {
+  if (window.AndroidHost) window.AndroidHost.mediaStop();
+}
+
+/** The player listening to {@link MediaCommand}s, if one is open. */
+let mediaHandler: ((command: MediaCommand, value: number) => void) | null = null;
+
+/**
+ * Sends the notification's buttons to `fn` (the open player).
+ * @returns a function that stops (if `fn` is still the one listening)
+ */
+export function onMediaCommand(fn: (command: MediaCommand, value: number) => void): () => void {
+  mediaHandler = fn;
+  return () => {
+    if (mediaHandler === fn) mediaHandler = null;
+  };
+}
+
 /** Listeners for {@link onPipChange}. */
 const pipListeners: Array<(inPip: boolean) => void> = [];
 
@@ -150,6 +214,9 @@ export function listenToHost(): void {
     updateProgress: (fraction: number) => updateCallbacks.progress(fraction),
     updateReady: () => updateCallbacks.ready(),
     updateFailed: (message: string) => updateCallbacks.failed(message),
+    media: (command: MediaCommand, value: number) => {
+      if (mediaHandler) mediaHandler(command, value);
+    },
     pipChanged: (inPip: boolean) => {
       // The small window shows only the video (see .pip in app.css).
       document.body.classList.toggle('pip', inPip);

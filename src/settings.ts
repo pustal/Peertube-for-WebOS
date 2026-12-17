@@ -88,6 +88,8 @@ export interface Settings {
   audioLanguage: string;
   /** Android only: look for a newer release on GitHub once a day, at start-up. */
   updateCheck: boolean;
+  /** Android only: keep playing (the sound) when the app is left or the screen locks. */
+  backgroundPlay: boolean;
 }
 
 /** Default values for every setting. */
@@ -105,6 +107,7 @@ export const DEFAULTS: Readonly<Settings> = {
   hlsEngine: 'hlsjs',
   audioLanguage: '',
   updateCheck: true,
+  backgroundPlay: false,
 };
 
 let current: Settings = load();

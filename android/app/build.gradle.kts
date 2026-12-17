@@ -84,6 +84,8 @@ base {
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.13.0")
+    // Media session and media-style notification (MediaNotifier.kt).
+    implementation("androidx.media:media:1.8.0")
     implementation("androidx.core:core-ktx:1.17.0") // 1.18+ needs Android Gradle plugin 9
     // Serves the bundled web app from an https:// address (see MainActivity).
     implementation("androidx.webkit:webkit:1.14.0") // 1.15+ needs Android 7 (minSdk 24)

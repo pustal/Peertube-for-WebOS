@@ -24,6 +24,24 @@ class HostBridge(private val activity: MainActivity) {
         activity.runOnUiThread { activity.setPlayback(playing, width, height) }
     }
 
+    /** A video opened in the player: the media notification (JSON, see MediaInfo in src/host.ts). */
+    @JavascriptInterface
+    fun mediaStart(info: String) {
+        activity.runOnUiThread { activity.media.start(info) }
+    }
+
+    /** Playing or not, and where (seconds): the notification's button and seek bar. */
+    @JavascriptInterface
+    fun mediaState(playing: Boolean, position: Double, duration: Double, rate: Double) {
+        activity.runOnUiThread { activity.media.state(playing, position, duration, rate) }
+    }
+
+    /** The player closed. */
+    @JavascriptInterface
+    fun mediaStop() {
+        activity.runOnUiThread { activity.media.stop() }
+    }
+
     /** Whether picture-in-picture is available (asked once by the player). */
     @JavascriptInterface
     fun canPip(): Boolean = activity.pip.supported

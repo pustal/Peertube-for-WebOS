@@ -51,6 +51,13 @@ class MainActivity : ComponentActivity() {
     lateinit var pip: PipController
         private set
 
+    /** The media notification and lock-screen controls (see MediaNotifier.kt). */
+    lateinit var media: MediaNotifier
+        private set
+
+    /** The app is a picture-in-picture window (so onStop means it was closed). */
+    private var pipShown = false
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,6 +90,7 @@ class MainActivity : ComponentActivity() {
         updater = Updater(this)
         pip = PipController(this)
         pip.register()
+        media = MediaNotifier(this)
 
         // The page fills the screen, but stays clear of a camera cut-out
         // (Android 15 and newer draw every app edge to edge).
@@ -195,6 +203,7 @@ class MainActivity : ComponentActivity() {
     /** The page shows only the video in the small window. */
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pipShown = isInPictureInPictureMode
         sendToPage("window.peertubeHost.pipChanged($isInPictureInPictureMode)")
     }
 
@@ -216,14 +225,32 @@ class MainActivity : ComponentActivity() {
     // The page learns it is hidden from these (it pauses the video and saves
     // where it stopped, as on webOS). In picture-in-picture the app is
     // "paused" but still on screen, so the video plays on until the small
-    // window is closed (onStop).
+    // window is closed (onStop). With "Keep playing in the background" a
+    // playing video goes on after onStop too, held by the notification.
     override fun onPause() {
         if (!inPip()) webView.onPause()
         super.onPause()
     }
 
+    override fun onStart() {
+        super.onStart()
+        media.show() // if a video is open (it may have been hidden in onStop)
+    }
+
     override fun onStop() {
-        webView.onPause()
+        when {
+            pipShown -> {
+                // The small window was closed: stop the sound as well.
+                pipShown = false
+                media.command("pause")
+                webView.onPause()
+            }
+            media.playsInBackground() -> Unit // keeps playing; the notification controls it
+            else -> {
+                webView.onPause()
+                media.hide()
+            }
+        }
         super.onStop()
     }
 
@@ -240,6 +267,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (current() === this) running = null
         pip.unregister()
+        media.release()
         webView.removeJavascriptInterface("AndroidHost")
         webView.destroy()
         super.onDestroy()

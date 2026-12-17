@@ -49,7 +49,11 @@ import {
   nativeCurrent, nativeTracks, preferredTrack, setNativeTrack, watchNativeTracks, type AudioChoice,
 } from '../player/audioTracks';
 import { recordProgress } from '../history';
-import { canPip, enterPip, onPipChange, reportPlayback } from '../host';
+import {
+  canPip, enterPip, isAndroidHost, onMediaCommand, onPipChange, reportPlayback,
+  startMediaSession, stopMediaSession, updateMediaSession, type MediaCommand,
+} from '../host';
+import { thumbnailUrl } from '../api/media';
 
 const HIDE_CONTROLS_MS = 5000;
 const SEEK_COMMIT_MS = 700;
@@ -121,6 +125,8 @@ export class PlayerScreen extends Screen {
   private bubbleTimer = 0;
   /** Stops listening to picture-in-picture changes. */
   private readonly stopPipListener: () => void;
+  /** Stops taking the media notification's buttons. */
+  private stopMediaCommands: () => void = () => undefined;
   private hideTimer = 0;
   private startTimer = 0;
 
@@ -236,6 +242,9 @@ export class PlayerScreen extends Screen {
     on('timeupdate', () => this.onTime());
     on('playing', () => this.onPlaying());
     on('pause', () => this.onPause());
+    // The media notification's play/pause button and seek bar (Android).
+    on('seeked', () => this.reportMedia());
+    on('ratechange', () => this.reportMedia());
     on('waiting', () => this.el.classList.add('buffering'));
     on('canplay', () => this.el.classList.remove('buffering'));
     on('ended', () => this.onEnded());
@@ -252,10 +261,11 @@ export class PlayerScreen extends Screen {
     });
 
     this.onVisibility = () => {
-      if (document.hidden) {
-        this.player.pause();
-        this.saveProgress();
-      }
+      if (!document.hidden) return;
+      this.saveProgress();
+      // Android with "Keep playing in the background": the sound goes on,
+      // controlled from the notification.
+      if (!(isAndroidHost() && getSettings().backgroundPlay)) this.player.pause();
     };
   }
 
@@ -346,6 +356,7 @@ export class PlayerScreen extends Screen {
       return;
     }
     this.play(0, this.startAt);
+    this.startMedia(details);
     this.loadCaptions(details);
     if (getSettings().seekPreview && !details.isLive) {
       this.seekPreview = new SeekPreview();
@@ -381,6 +392,8 @@ export class PlayerScreen extends Screen {
     this.stopEngine();
     this.unwatchAudio();
     this.stopPipListener();
+    this.stopMediaCommands();
+    stopMediaSession();
     window.clearTimeout(this.bubbleTimer);
     reportPlayback(false, this.player);
     // Release the hardware decoder right away; TVs only have one or two.
@@ -752,6 +765,7 @@ export class PlayerScreen extends Screen {
 
   private onPlaying(): void {
     reportPlayback(true, this.player);
+    this.reportMedia();
     window.clearTimeout(this.startTimer);
     this.el.classList.remove('buffering', 'paused');
     this.setPlayButton('pause', 'Pause');
@@ -760,6 +774,7 @@ export class PlayerScreen extends Screen {
 
   private onPause(): void {
     reportPlayback(false, this.player);
+    this.reportMedia();
     this.el.classList.add('paused');
     this.setPlayButton('play', 'Play');
     this.showControls(true);
@@ -904,6 +919,65 @@ export class PlayerScreen extends Screen {
     this.hideTimer = window.setTimeout(() => {
       if (!this.player.paused && !this.el.classList.contains('failed')) this.hideControls();
     }, HIDE_CONTROLS_MS);
+  }
+
+  // -------------------------------------------------------------------------
+  // Media notification, lock screen and headset buttons (Android)
+  // -------------------------------------------------------------------------
+
+  /** Shows the notification for this video, and takes its buttons. */
+  private startMedia(v: VideoDetails): void {
+    if (!isAndroidHost()) return;
+    startMediaSession({
+      title: v.name,
+      artist: actorName(v.channel),
+      artwork: thumbnailUrl(v, 640) || '',
+      duration: v.isLive ? 0 : v.duration,
+      live: !!v.isLive,
+      hasPrevious: !!this.queuedVideo(-1),
+      hasNext: !!this.queuedVideo(1),
+      background: getSettings().backgroundPlay,
+    });
+    this.stopMediaCommands = onMediaCommand((command, value) => this.onMediaCommand(command, value));
+    this.reportMedia();
+  }
+
+  /** Tells the notification whether the video plays, and where it is. */
+  private reportMedia(): void {
+    if (!isAndroidHost()) return;
+    updateMediaSession(!this.player.paused, this.position(), this.video.isLive ? 0 : this.totalDuration(), this.player.playbackRate);
+  }
+
+  /** A button of the notification, the lock screen or a headset. */
+  private onMediaCommand(command: MediaCommand, value: number): void {
+    switch (command) {
+      case 'play':
+        if (this.player.paused) this.togglePlay();
+        break;
+      case 'pause':
+        this.player.pause();
+        break;
+      case 'toggle':
+        this.togglePlay();
+        break;
+      case 'back':
+        this.seekBy(-getSettings().skipBack);
+        break;
+      case 'forward':
+        this.seekBy(getSettings().skipForward);
+        break;
+      case 'previous':
+        this.skipQueued(-1);
+        break;
+      case 'next':
+        this.skipQueued(1);
+        break;
+      case 'seek':
+        this.seekTo(value);
+        break;
+      default:
+        break;
+    }
   }
 
   // -------------------------------------------------------------------------

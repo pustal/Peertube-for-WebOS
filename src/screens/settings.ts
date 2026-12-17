@@ -169,6 +169,9 @@ export class SettingsScreen extends Screen {
         this.choice('Skip forward', 'skipForward', [10, 15, 30, 60].map((n) => ({ label: `${n} seconds`, value: n }))),
         this.choice('Remember where I stopped', 'rememberProgress', onOff,
           'Kept on this TV, for Resume and “Continue watching”. When signed in, your account’s position (from any device) is used too.'),
+        // Android only (a TV has nowhere to go "in the background").
+        ...(isAndroidHost() ? [this.choice('Keep playing in the background', 'backgroundPlay', onOff,
+          'The sound goes on when you leave the app or lock the screen; pause or skip from the notification. When off, leaving pauses the video.')] : []),
       ])),
       h('div', { class: 'settings-col nav-group nav-zone' }, [
         h('h2', { class: 'settings-heading' }, 'Storage'),
