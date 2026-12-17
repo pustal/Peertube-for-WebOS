@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/icons/largeIcon.png" width="128" alt="PeerTube for webOS icon"></p>
 
-# PeerTube for webOS (and Android (TV, mostly so far))
+# PeerTube for webOS (and Android)
 
 An unofficial [PeerTube](https://joinpeertube.org) client for LG webOS TVs, made for the remote and careful with the TV's small storage. The same app also runs on Android TV, Google TV and Fire TV, and on Android phones and tablets with a layout of their own: see [Android](#android).
 
