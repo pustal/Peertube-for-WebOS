@@ -17,7 +17,8 @@ import { toast } from '../ui/overlay';
 import { openItem } from '../ui/navigate';
 import { actorName, lazyImage, videoCard } from '../ui/cards';
 import { focusFirst } from '../nav/focus';
-import { playlistVideos } from '../api/peertube';
+import { instanceUrl, playlistVideos } from '../api/peertube';
+import { playlistLink, shareLink } from '../ui/share';
 import { playlistThumbnailUrl } from '../api/media';
 import { ApiError, messageOf } from '../api/client';
 import { isOwnPlaylist, ownPlaylistVideos } from '../api/account';
@@ -58,6 +59,9 @@ export class PlaylistScreen extends Screen {
     this.actions = h('div', { class: 'detail-actions nav-group', 'data-no-memory': true }, [
       h('div', { class: 'button primary focusable', 'data-autofocus': true, onSelect: () => this.playAll(false) }, [icon('play'), 'Play all']),
       h('div', { class: 'button ghost focusable', onSelect: () => this.playAll(true) }, [icon('shuffle'), 'Shuffle']),
+      h('div', {
+        class: 'button ghost focusable', onSelect: () => shareLink(playlist.displayName, playlistLink(playlist, instanceUrl())),
+      }, [icon('share'), 'Share']),
       owner && playlist.videoChannel ? h('div', {
         class: 'button ghost focusable', onSelect: () => openItem('channel', owner),
       }, [icon('person'), actorName(owner)]) : null,

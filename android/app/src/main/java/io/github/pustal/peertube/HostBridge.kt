@@ -15,10 +15,33 @@ class HostBridge(private val activity: MainActivity) {
         activity.runOnUiThread { activity.finish() }
     }
 
-    /** Keeps the screen on while a video plays, and lets it sleep after. */
+    /**
+     * Whether a video plays, and its size: keeps the screen on while it does,
+     * and shapes the picture-in-picture window (see PipController.kt).
+     */
     @JavascriptInterface
-    fun keepScreenOn(on: Boolean) {
-        activity.runOnUiThread { activity.setKeepScreenOn(on) }
+    fun setPlayback(playing: Boolean, width: Int, height: Int) {
+        activity.runOnUiThread { activity.setPlayback(playing, width, height) }
+    }
+
+    /** Whether picture-in-picture is available (asked once by the player). */
+    @JavascriptInterface
+    fun canPip(): Boolean = activity.pip.supported
+
+    /** The player's "Small window" button. */
+    @JavascriptInterface
+    fun enterPip() {
+        activity.runOnUiThread { activity.pip.enter() }
+    }
+
+    /** Whether Android's share sheet can be used (not on TVs, which have none). */
+    @JavascriptInterface
+    fun canShare(): Boolean = activity.canShare()
+
+    /** Opens Android's share sheet with a link to a video, channel or playlist. */
+    @JavascriptInterface
+    fun share(title: String, url: String) {
+        activity.runOnUiThread { activity.share(title, url) }
     }
 
     /** Opens a link (GitHub, Ko-fi) in the device's browser. */

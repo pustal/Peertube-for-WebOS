@@ -6,8 +6,8 @@
  * page in a WebView and talks to it through two objects:
  *
  * - `window.AndroidHost`, which it adds (a Java interface): closing the app,
- *   keeping the screen on while a video plays, opening links, and
- *   installing an update (see updates.ts).
+ *   keeping the screen on while a video plays, opening and sharing links,
+ *   picture-in-picture, and installing an update (see updates.ts).
  * - `window.peertubeHost`, which this module adds: the wrapper hands it the
  *   remote's keys that a WebView doesn't pass to pages (Back, the media and
  *   colour keys), as the webOS key codes the rest of the app understands,
@@ -20,8 +20,6 @@ import { updateCallbacks } from './updates';
 interface AndroidHostBridge {
   /** Closes the app. */
   exit(): void;
-  /** Keeps the screen on (true) or lets it sleep again (false). */
-  keepScreenOn(on: boolean): void;
   /** Opens a web page in the device's browser. */
   openUrl(url: string): void;
   /**
@@ -30,6 +28,20 @@ interface AndroidHostBridge {
    * @param version  the version the release says it is, checked against the APK
    */
   installUpdate(apkUrl: string, version: string): void;
+  /** True when Android's share sheet is available (phones and tablets, not TVs). */
+  canShare(): boolean;
+  /** Opens Android's share sheet with a link. */
+  share(title: string, url: string): void;
+  /** True when the device can show a video in a small window (Android 8+, most phones). */
+  canPip(): boolean;
+  /** Shrinks the app to a small window over other apps. */
+  enterPip(): void;
+  /**
+   * Tells the app whether a video is playing, and its size: that keeps the
+   * screen on, sets the small window's shape and its play/pause button, and
+   * lets the app shrink to it by itself when the user leaves while playing.
+   */
+  setPlayback(playing: boolean, width: number, height: number): void;
 }
 
 /** What this page offers the wrapper. */
@@ -45,6 +57,8 @@ interface PageApi {
   updateReady(): void;
   /** The update couldn't be downloaded or installed. */
   updateFailed(message: string): void;
+  /** The app entered (true) or left (false) picture-in-picture. */
+  pipChanged(inPip: boolean): void;
 }
 
 declare global {
@@ -75,12 +89,48 @@ export function openInHostBrowser(url: string): boolean {
   return true;
 }
 
+/** True where links can go to Android's share sheet. */
+export function canShareNatively(): boolean {
+  return !!window.AndroidHost && window.AndroidHost.canShare();
+}
+
+/** Opens Android's share sheet (check {@link canShareNatively} first). */
+export function shareNatively(title: string, url: string): void {
+  if (window.AndroidHost) window.AndroidHost.share(title, url);
+}
+
+/** True where the player can offer picture-in-picture. */
+export function canPip(): boolean {
+  return !!window.AndroidHost && window.AndroidHost.canPip();
+}
+
+/** Shrinks the app to a picture-in-picture window. */
+export function enterPip(): void {
+  if (window.AndroidHost) window.AndroidHost.enterPip();
+}
+
 /**
- * Keeps the screen awake while a video plays. webOS does this by itself;
- * Android needs to be told.
+ * Tells the host whether a video plays. webOS keeps the screen awake by
+ * itself; Android needs to be told, and uses it for picture-in-picture.
+ * @param video  the player's video element (its size shapes the small window)
  */
-export function keepScreenOn(on: boolean): void {
-  if (window.AndroidHost) window.AndroidHost.keepScreenOn(on);
+export function reportPlayback(playing: boolean, video: HTMLVideoElement): void {
+  if (window.AndroidHost) window.AndroidHost.setPlayback(playing, video.videoWidth, video.videoHeight);
+}
+
+/** Listeners for {@link onPipChange}. */
+const pipListeners: Array<(inPip: boolean) => void> = [];
+
+/**
+ * Runs whenever the app enters or leaves picture-in-picture.
+ * @returns a function that stops listening
+ */
+export function onPipChange(fn: (inPip: boolean) => void): () => void {
+  pipListeners.push(fn);
+  return () => {
+    const i = pipListeners.indexOf(fn);
+    if (i >= 0) pipListeners.splice(i, 1);
+  };
 }
 
 /**
@@ -100,5 +150,10 @@ export function listenToHost(): void {
     updateProgress: (fraction: number) => updateCallbacks.progress(fraction),
     updateReady: () => updateCallbacks.ready(),
     updateFailed: (message: string) => updateCallbacks.failed(message),
+    pipChanged: (inPip: boolean) => {
+      // The small window shows only the video (see .pip in app.css).
+      document.body.classList.toggle('pip', inPip);
+      pipListeners.forEach((fn) => fn(inPip));
+    },
   };
 }

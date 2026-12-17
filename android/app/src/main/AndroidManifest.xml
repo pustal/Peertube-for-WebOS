@@ -14,6 +14,14 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
+
+    <!-- Android 11+: to find apps that can take a shared link (Share). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <!-- Either orientation will do: don't let one hide the app from a device. -->
     <uses-feature android:name="android.hardware.screen.landscape" android:required="false" />
@@ -41,7 +49,9 @@
             android:name=".MainActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <!-- Phones and tablets -->

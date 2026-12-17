@@ -2,7 +2,10 @@ package io.github.pustal.peertube
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.app.UiModeManager
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -44,6 +47,10 @@ class MainActivity : ComponentActivity() {
     lateinit var updater: Updater
         private set
 
+    /** Picture-in-picture (see PipController.kt). */
+    lateinit var pip: PipController
+        private set
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +81,8 @@ class MainActivity : ComponentActivity() {
             addJavascriptInterface(HostBridge(this@MainActivity), "AndroidHost")
         }
         updater = Updater(this)
+        pip = PipController(this)
+        pip.register()
 
         // The page fills the screen, but stays clear of a camera cut-out
         // (Android 15 and newer draw every app edge to edge).
@@ -144,11 +153,54 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Keeps the screen on while a video plays (asked by the page). */
-    fun setKeepScreenOn(on: Boolean) {
-        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    /**
+     * The page's player started or stopped: the screen stays on while a
+     * video plays, and picture-in-picture follows it.
+     */
+    fun setPlayback(playing: Boolean, width: Int, height: Int) {
+        if (playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        pip.update(playing, width, height)
     }
+
+    /** True on phones and tablets; TVs have no share sheet (the page shows a QR code). */
+    fun canShare(): Boolean {
+        val uiMode = getSystemService(UI_MODE_SERVICE) as UiModeManager
+        if (uiMode.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) return false
+        return shareIntent("", "").resolveActivity(packageManager) != null
+    }
+
+    /** Opens Android's share sheet with a link. */
+    fun share(title: String, url: String) {
+        try {
+            startActivity(Intent.createChooser(shareIntent(title, url), null))
+        } catch (e: android.content.ActivityNotFoundException) {
+            // canShare() said yes, so this is unexpected; nothing to share with.
+        }
+    }
+
+    private fun shareIntent(title: String, url: String): Intent =
+        Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, url)
+            .putExtra(Intent.EXTRA_SUBJECT, title)
+            .putExtra(Intent.EXTRA_TITLE, title)
+
+    /** Home or a swipe up while a video plays: picture-in-picture. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        pip.onUserLeaveHint()
+    }
+
+    /** The page shows only the video in the small window. */
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        sendToPage("window.peertubeHost.pipChanged($isInPictureInPictureMode)")
+    }
+
+    /** True while the app is a picture-in-picture window. */
+    private fun inPip(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
 
     /** Opens a web page in the device's browser, if it has one. */
     fun openInBrowser(url: String) {
@@ -162,10 +214,17 @@ class MainActivity : ComponentActivity() {
     }
 
     // The page learns it is hidden from these (it pauses the video and saves
-    // where it stopped, as on webOS).
+    // where it stopped, as on webOS). In picture-in-picture the app is
+    // "paused" but still on screen, so the video plays on until the small
+    // window is closed (onStop).
     override fun onPause() {
-        webView.onPause()
+        if (!inPip()) webView.onPause()
         super.onPause()
+    }
+
+    override fun onStop() {
+        webView.onPause()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -180,6 +239,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (current() === this) running = null
+        pip.unregister()
         webView.removeJavascriptInterface("AndroidHost")
         webView.destroy()
         super.onDestroy()

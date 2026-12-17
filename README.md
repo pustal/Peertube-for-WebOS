@@ -10,7 +10,7 @@ It was inspired by the Android clients [PeerIcheTV](https://github.com/alex-rek/
 
 If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 
-> **Version 1.3.**
+> **Version 1.4.**
 
 ## Screenshots
 
@@ -85,7 +85,7 @@ and install **PeerTube** from the list.
 Download the `.ipk` from the [releases](https://github.com/pustal/Peertube-for-WebOS/releases) and install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or with the CLI:
 
 ```sh
-npx ares-install -d tv io.github.pustal.peertube_1.3.0_all.ipk
+npx ares-install -d tv io.github.pustal.peertube_1.4.0_all.ipk
 ```
 
 The app needs webOS 4 (2018) or newer.
@@ -123,7 +123,9 @@ The Android app (`android/`) is a small wrapper: one full-screen WebView showing
 
 - **Remote**: the D-pad and OK work as on webOS. Back, the media keys (play, pause, fast-forward, rewind, previous and next in a playlist), Channel Up/Down and the colour keys, where a remote has them, are passed to the app as their webOS equivalents.
 - **Phones and tablets**: a phone layout, in portrait and landscape: a tab bar along the bottom, readable text, two or three cards per row, and pages that scroll. The screen turns with the device (unless rotation is locked). Tap to open, swipe up and down to scroll, and swipe rows of cards sideways. The Back gesture or button goes back a screen. Saved instances are switched in Settings.
-- **Player on a touch screen**: tap to show or hide the controls, double-tap the left or right side to skip back or forward (more taps skip more), and tap or drag along the seek bar to jump. In playlist editing, tap a video, then its arrows, and tap it again to put it down.
+- **Player on a touch screen**: tap to show or hide the controls, double-tap the left or right side to skip back or forward (more taps skip more, as the bubble shows), and tap or drag along the seek bar to jump. In playlist editing, tap a video, then its arrows, and tap it again to put it down.
+- **Picture-in-picture**: **Small window** in the player (or going Home while a video plays) shrinks it to a window over other apps, with a play/pause button. Needs Android 8 or newer.
+- **Share** on video, channel and playlist pages opens Android's share sheet with the link. On TVs (webOS and Android TV) it shows the link as a QR code to scan with a phone.
 - **Updates**: Settings → Updates → **Check for updates** looks for a newer release on GitHub and installs it when you agree (Android asks to confirm, and the first time to allow PeerTube to install apps). With **Check when the app starts** on, this happens by itself once a day; only a new version is shown.
 - The screen stays on while a video plays, and links (GitHub, Ko-fi) open in the device's browser when it has one.
 
@@ -132,7 +134,7 @@ The Android app (`android/`) is a small wrapper: one full-screen WebView showing
 Download `io.github.pustal.peertube_<version>.apk` from the [releases](https://github.com/pustal/Peertube-for-WebOS/releases).
 
 - **Phone or tablet**: open the file and allow installing apps from your browser or file manager when asked.
-- **Android TV / Google TV**: install it with an app such as Downloader or a file manager, or from a computer with `adb install io.github.pustal.peertube_1.3.0.apk` (Developer options → USB or network debugging).
+- **Android TV / Google TV**: install it with an app such as Downloader or a file manager, or from a computer with `adb install io.github.pustal.peertube_1.4.0.apk` (Developer options → USB or network debugging).
 
 ### Build for Android
 

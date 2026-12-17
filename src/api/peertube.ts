@@ -294,11 +294,14 @@ export function rebaseVideos(list: Video[], base: string): Video[] {
  */
 export async function resolveChannel(actor: { name: string; host: string }): Promise<{ channel: VideoChannel; base: string }> {
   const handle = channelHandle(actor);
+  const here = instanceUrl();
+  const origin = `https://${actor.host}`;
+  if (origin === here) return { channel: await getChannel(handle), base: here };
+  // A channel from another instance: its own instance knows it fully (every
+  // video and playlist), while this one only knows what reached it through
+  // federation, often nothing. So ask its own first, and this one only if
+  // that fails (offline, blocking the app…).
   try {
-    return { channel: await getChannel(handle), base: instanceUrl() };
-  } catch (err: unknown) {
-    const origin = `https://${actor.host}`;
-    if (!isNotFound(err) || origin === instanceUrl()) throw err;
     const channel = await getChannel(handle, origin);
     return {
       channel: Object.assign(rebaseActor(channel, origin), {
@@ -306,21 +309,30 @@ export async function resolveChannel(actor: { name: string; host: string }): Pro
       }),
       base: origin,
     };
+  } catch (err: unknown) {
+    return { channel: await getChannel(handle), base: here };
   }
 }
 
 /**
- * A channel's videos, wherever the channel lives (see {@link resolveVideo}).
- * @param base  the instance to ask first, if already known
+ * A channel's videos, asked of the channel's own instance first.
+ *
+ * Another instance that follows it may know the channel but hold only some
+ * of its videos, or none: it then answers with an empty list rather than
+ * "not found", so an empty answer can't be told from an empty channel. The
+ * channel's own instance always has them all; the other one (`base`, or
+ * the current instance) is only asked when the own one can't be reached.
+ * @param base  the instance to fall back on (default: the current one)
  */
 export async function channelVideosAnywhere(actor: { name: string; host: string }, sort: VideoSort, page: Page, base?: string): Promise<ResultList<Video>> {
   const handle = channelHandle(actor);
+  const fallback = base || instanceUrl();
+  const origin = `https://${actor.host}`;
+  if (origin === fallback) return channelVideos(handle, sort, page, origin);
   try {
-    return await channelVideos(handle, sort, page, base);
+    return await channelVideos(handle, sort, page, origin);
   } catch (err: unknown) {
-    const origin = `https://${actor.host}`;
-    if (!isNotFound(err) || origin === (base || instanceUrl())) throw err;
-    return channelVideos(handle, sort, page, origin);
+    return channelVideos(handle, sort, page, fallback);
   }
 }
 

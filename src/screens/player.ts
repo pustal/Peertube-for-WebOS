@@ -49,7 +49,7 @@ import {
   nativeCurrent, nativeTracks, preferredTrack, setNativeTrack, watchNativeTracks, type AudioChoice,
 } from '../player/audioTracks';
 import { recordProgress } from '../history';
-import { keepScreenOn } from '../host';
+import { canPip, enterPip, onPipChange, reportPlayback } from '../host';
 
 const HIDE_CONTROLS_MS = 5000;
 const SEEK_COMMIT_MS = 700;
@@ -117,6 +117,10 @@ export class PlayerScreen extends Screen {
   /** Where pending Left/Right presses will seek to, or null. */
   private seekTarget: number | null = null;
   private seekTimer = 0;
+  /** Hides the double-tap bubble. */
+  private bubbleTimer = 0;
+  /** Stops listening to picture-in-picture changes. */
+  private readonly stopPipListener: () => void;
   private hideTimer = 0;
   private startTimer = 0;
 
@@ -191,6 +195,8 @@ export class PlayerScreen extends Screen {
       live ? null : this.ctrl('speed', 'Speed', () => this.pickSpeed()),
       this.queue ? this.queueCtrl('prev', 'Previous', -1, 'green') : null,
       this.queue ? this.queueCtrl('next', 'Next', 1, 'blue') : null,
+      // Android: a small window over other apps.
+      canPip() ? this.ctrl('pip', 'Small window', () => this.shrink()) : null,
     ]);
     this.title = h('div', { class: 'player-title' }, this.video.name);
     this.subtitle = h('div', { class: 'player-source' }, this.queue
@@ -240,6 +246,10 @@ export class PlayerScreen extends Screen {
     on('progress', () => this.drawBuffered());
     on('durationchange', () => this.drawTime(this.position()));
     this.listenToPointer();
+    // In the small window only the picture shows.
+    this.stopPipListener = onPipChange((inPip) => {
+      if (inPip && !this.destroyed) this.hideControls();
+    });
 
     this.onVisibility = () => {
       if (document.hidden) {
@@ -370,7 +380,9 @@ export class PlayerScreen extends Screen {
     window.clearTimeout(this.nextTimer);
     this.stopEngine();
     this.unwatchAudio();
-    keepScreenOn(false);
+    this.stopPipListener();
+    window.clearTimeout(this.bubbleTimer);
+    reportPlayback(false, this.player);
     // Release the hardware decoder right away; TVs only have one or two.
     this.player.pause();
     this.player.removeAttribute('src');
@@ -739,7 +751,7 @@ export class PlayerScreen extends Screen {
   // -------------------------------------------------------------------------
 
   private onPlaying(): void {
-    keepScreenOn(true);
+    reportPlayback(true, this.player);
     window.clearTimeout(this.startTimer);
     this.el.classList.remove('buffering', 'paused');
     this.setPlayButton('pause', 'Pause');
@@ -747,7 +759,7 @@ export class PlayerScreen extends Screen {
   }
 
   private onPause(): void {
-    keepScreenOn(false);
+    reportPlayback(false, this.player);
     this.el.classList.add('paused');
     this.setPlayButton('play', 'Play');
     this.showControls(true);
@@ -762,7 +774,7 @@ export class PlayerScreen extends Screen {
   }
 
   private onEnded(): void {
-    keepScreenOn(false);
+    reportPlayback(false, this.player);
     this.saveProgress();
     const next = this.queuedVideo(1);
     if (next) {
@@ -895,6 +907,16 @@ export class PlayerScreen extends Screen {
   }
 
   // -------------------------------------------------------------------------
+  // Picture-in-picture (Android)
+  // -------------------------------------------------------------------------
+
+  /** Small window: only the video, playing on, over other apps. */
+  private shrink(): void {
+    this.hideControls();
+    enterPip();
+  }
+
+  // -------------------------------------------------------------------------
   // Touch and pointer (phones, tablets, the Magic Remote's pointer)
   // -------------------------------------------------------------------------
 
@@ -909,21 +931,60 @@ export class PlayerScreen extends Screen {
   private listenToPointer(): void {
     let lastTap = 0;
     let lastSide = 0;
-    this.el.addEventListener('click', (e: MouseEvent) => {
-      if (this.destroyed || !(e.target instanceof Element)) return;
-      if (e.target.closest('.focusable')) return; // a control: the focus engine has it
+    /** Whether the controls showed before the first tap of a double tap. */
+    let controlsBefore = false;
+    /** Seconds skipped by the taps in a row so far, for the bubble. */
+    let skipped = 0;
+
+    /** A tap (or click) at x on the picture, not on a control. */
+    const tap = (x: number): void => {
       const third = this.el.clientWidth / 3;
-      const side = e.clientX < third ? -1 : e.clientX > third * 2 ? 1 : 0;
+      const side = x < third ? -1 : x > third * 2 ? 1 : 0;
       const now = Date.now();
       if (side !== 0 && side === lastSide && now - lastTap < DOUBLE_TAP_MS && !this.video.isLive) {
+        // Second (third…) tap on a side: skip, and undo what the first did.
+        if (controlsBefore) this.showControls();
+        else this.hideControls();
+        const s = getSettings();
+        skipped += side > 0 ? s.skipForward : s.skipBack;
         this.nudge(side > 0 ? 1 : -1);
-        lastTap = now; // a third tap adds another step
+        this.showSkipBubble(side, skipped);
+        lastTap = now;
         return;
       }
       lastTap = now;
       lastSide = side;
-      if (this.controlsVisible() && !this.player.paused) this.hideControls();
+      skipped = 0;
+      controlsBefore = this.controlsVisible();
+      if (controlsBefore && !this.player.paused) this.hideControls();
       else this.showControls();
+    };
+    /** True when the event is on a control, which the focus engine handles. */
+    const onControl = (target: EventTarget | null): boolean =>
+      !(target instanceof Element) || !!target.closest('.focusable, .progress');
+
+    // Touch: handled at touchend, which also stops the browser's own
+    // (delayed) click, so quick double taps register reliably.
+    let touchStart: { x: number; y: number; t: number } | null = null;
+    this.el.addEventListener('touchstart', (e: TouchEvent) => {
+      touchStart = e.touches.length === 1 && !onControl(e.target)
+        ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() }
+        : null;
+    }, { passive: true });
+    this.el.addEventListener('touchend', (e: TouchEvent) => {
+      const start = touchStart;
+      touchStart = null;
+      if (!start || this.destroyed || e.changedTouches.length !== 1) return;
+      const t = e.changedTouches[0];
+      // A swipe or a long press is not a tap.
+      if (Math.abs(t.clientX - start.x) > 20 || Math.abs(t.clientY - start.y) > 20 || Date.now() - start.t > 500) return;
+      e.preventDefault();
+      tap(t.clientX);
+    });
+    // Mouse and the Magic Remote's pointer.
+    this.el.addEventListener('click', (e: MouseEvent) => {
+      if (this.destroyed || onControl(e.target)) return;
+      tap(e.clientX);
     });
 
     const bar = this.progress;
@@ -968,6 +1029,23 @@ export class PlayerScreen extends Screen {
       this.seekTarget = null;
       this.el.classList.remove('seeking');
     });
+  }
+
+  /**
+   * The bubble on the side of a double tap: "− 10 s" or "+ 30 s", growing
+   * with each tap, fading out shortly after the last.
+   */
+  private showSkipBubble(side: -1 | 1, seconds: number): void {
+    let bubble = this.el.querySelector<HTMLElement>('.tap-skip');
+    if (!bubble) {
+      bubble = h('div', { class: 'tap-skip' });
+      this.el.appendChild(bubble);
+    }
+    bubble.className = `tap-skip ${side > 0 ? 'right' : 'left'} on`;
+    bubble.textContent = `${side > 0 ? '+' : '−'} ${seconds} s`;
+    window.clearTimeout(this.bubbleTimer);
+    const el = bubble;
+    this.bubbleTimer = window.setTimeout(() => el.classList.remove('on'), 700);
   }
 
   // -------------------------------------------------------------------------

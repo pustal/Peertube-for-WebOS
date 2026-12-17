@@ -18,6 +18,7 @@ import { openModal, toast } from '../ui/overlay';
 import { focusFirst } from '../nav/focus';
 import { bindImage } from '../cache/imageCache';
 import { channelVideosAnywhere, instanceUrl, resolveVideo } from '../api/peertube';
+import { shareLink, videoLink } from '../ui/share';
 import { thumbnailUrl } from '../api/media';
 import { messageOf } from '../api/client';
 import { saveToPlaylist } from '../ui/saveToPlaylist';
@@ -119,6 +120,9 @@ export class VideoScreen extends Screen {
         class: 'button ghost focusable extra', onSelect: () => openComments(v, this.base),
       }, [icon('comment'), 'Comments']));
     }
+    this.actions.appendChild(h('div', {
+      class: 'button ghost focusable extra', onSelect: () => shareLink(v.name, videoLink(v, this.base)),
+    }, [icon('share'), 'Share']));
     const description = markdownToText(v.description || v.truncatedDescription);
     if (description) {
       this.body.appendChild(h('p', { class: 'detail-text' }, description));

@@ -2535,3 +2535,48 @@ body.touch .progress {
     top: 0.3rem;
   }
 }
+
+/* Double tap on the player's sides: how far it skips. */
+.tap-skip {
+  position: absolute;
+  /* Above the middle: the seek preview frame shows lower down. */
+  top: 28%;
+  z-index: 3;
+  padding: 1rem 1.8rem;
+  border-radius: 2.5rem;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 1.6rem;
+  font-weight: 700;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.25s;
+  pointer-events: none;
+}
+.tap-skip.left {
+  left: 12%;
+}
+.tap-skip.right {
+  right: 12%;
+}
+.tap-skip.on {
+  opacity: 1;
+  transition: none;
+}
+/* No zoom delay on taps in the player. */
+.screen-player {
+  touch-action: manipulation;
+}
+
+/* Android picture-in-picture: the small window shows only the video. */
+body.pip .player-controls,
+body.pip .player-osd,
+body.pip .tap-skip,
+body.pip .sidebar,
+body.pip .toast,
+body.pip .modal-scrim {
+  display: none !important;
+}
+body.pip .screen-player {
+  background: #000;
+}

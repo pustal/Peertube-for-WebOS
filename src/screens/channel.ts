@@ -17,6 +17,7 @@ import {
   actorName, lazyImage, playlistCard, videoCard,
 } from '../ui/cards';
 import { createRow } from '../ui/row';
+import { shareLink } from '../ui/share';
 import { focusFirst } from '../nav/focus';
 import { bindImage } from '../cache/imageCache';
 import {
@@ -87,7 +88,13 @@ export class ChannelScreen extends Screen {
 
     this.el.appendChild(h('div', { class: 'detail-backdrop channel-backdrop' }, this.backdrop));
     this.el.appendChild(this.header);
-    this.el.appendChild(h('div', { class: 'toolbar nav-group', 'data-no-memory': true }, this.followButton));
+    this.el.appendChild(h('div', { class: 'toolbar nav-group', 'data-no-memory': true }, [
+      this.followButton,
+      h('div', {
+        class: 'button ghost focusable',
+        onSelect: () => shareLink(actorName(this.channel), this.channel.url || `https://${this.channel.host}/c/${this.channel.name}`),
+      }, [icon('share'), 'Share']),
+    ]));
     // The channel's playlists, above its videos (hidden when it has none).
     this.el.appendChild(createRow<VideoPlaylist>({
       title: 'Playlists',
