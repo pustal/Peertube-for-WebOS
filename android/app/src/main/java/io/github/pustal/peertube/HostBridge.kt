@@ -26,4 +26,10 @@ class HostBridge(private val activity: MainActivity) {
     fun openUrl(url: String) {
         activity.runOnUiThread { activity.openInBrowser(url) }
     }
+
+    /** Downloads and installs a newer release (see Updater.kt and src/updates.ts). */
+    @JavascriptInterface
+    fun installUpdate(apkUrl: String, version: String) {
+        activity.runOnUiThread { activity.updater.install(apkUrl, version) }
+    }
 }

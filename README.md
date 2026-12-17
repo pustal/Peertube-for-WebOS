@@ -2,7 +2,7 @@
 
 # PeerTube for webOS
 
-An unofficial [PeerTube](https://joinpeertube.org) client for LG webOS TVs, made for the remote and careful with the TV's small storage. The same app also runs on Android TV, Google TV and Fire TV, and (not yet optimised for them) on Android phones and tablets: see [Android](#android).
+An unofficial [PeerTube](https://joinpeertube.org) client for LG webOS TVs, made for the remote and careful with the TV's small storage. The same app also runs on Android TV, Google TV and Fire TV, and on Android phones and tablets with a layout of their own: see [Android](#android).
 
 PeerTube is a network of independent video sites ("instances"). Pick one, and the app shows its videos and those of the instances it follows. No account is needed, but you can sign in to use yours.
 
@@ -10,7 +10,7 @@ It was inspired by the Android clients [PeerIcheTV](https://github.com/alex-rek/
 
 If you enjoy it, please consider [buying me a Ko-fi](https://ko-fi.com/pustal).
 
-> **Version 1.2.**
+> **Version 1.3.**
 
 ## Screenshots
 
@@ -85,7 +85,7 @@ and install **PeerTube** from the list.
 Download the `.ipk` from the [releases](https://github.com/pustal/Peertube-for-WebOS/releases) and install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or with the CLI:
 
 ```sh
-npx ares-install -d tv io.github.pustal.peertube_1.2.0_all.ipk
+npx ares-install -d tv io.github.pustal.peertube_1.3.0_all.ipk
 ```
 
 The app needs webOS 4 (2018) or newer.
@@ -122,7 +122,9 @@ The icons are drawn by `npm run icons` (needs Python and Pillow).
 The Android app (`android/`) is a small wrapper: one full-screen WebView showing the same web app, so every feature above comes along. It shows up in the Android TV and Google TV launchers (with a banner) and among a phone's apps, and needs Android 6.0 or newer.
 
 - **Remote**: the D-pad and OK work as on webOS. Back, the media keys (play, pause, fast-forward, rewind, previous and next in a playlist), Channel Up/Down and the colour keys, where a remote has them, are passed to the app as their webOS equivalents.
-- **Phones and tablets**: the app opens in landscape and scales the TV layout to the screen. Tap to open, swipe up and down to scroll, and swipe rows of cards sideways. The Back gesture or button goes back a screen. It works, but it is a TV layout: text is small on a phone.
+- **Phones and tablets**: a phone layout, in portrait and landscape: a tab bar along the bottom, readable text, two or three cards per row, and pages that scroll. The screen turns with the device (unless rotation is locked). Tap to open, swipe up and down to scroll, and swipe rows of cards sideways. The Back gesture or button goes back a screen. Saved instances are switched in Settings.
+- **Player on a touch screen**: tap to show or hide the controls, double-tap the left or right side to skip back or forward (more taps skip more), and tap or drag along the seek bar to jump. In playlist editing, tap a video, then its arrows, and tap it again to put it down.
+- **Updates**: Settings → Updates → **Check for updates** looks for a newer release on GitHub and installs it when you agree (Android asks to confirm, and the first time to allow PeerTube to install apps). With **Check when the app starts** on, this happens by itself once a day; only a new version is shown.
 - The screen stays on while a video plays, and links (GitHub, Ko-fi) open in the device's browser when it has one.
 
 ### Install on Android
@@ -130,7 +132,7 @@ The Android app (`android/`) is a small wrapper: one full-screen WebView showing
 Download `io.github.pustal.peertube_<version>.apk` from the [releases](https://github.com/pustal/Peertube-for-WebOS/releases).
 
 - **Phone or tablet**: open the file and allow installing apps from your browser or file manager when asked.
-- **Android TV / Google TV**: install it with an app such as Downloader or a file manager, or from a computer with `adb install io.github.pustal.peertube_1.2.0.apk` (Developer options → USB or network debugging).
+- **Android TV / Google TV**: install it with an app such as Downloader or a file manager, or from a computer with `adb install io.github.pustal.peertube_1.3.0.apk` (Developer options → USB or network debugging).
 
 ### Build for Android
 
@@ -146,12 +148,15 @@ Release builds are signed with the key named in `android/keystore.properties` (`
 
 The version comes from `package.json`, so the `.ipk` and the `.apk` always match.
 
+For the in-app updates to find a release, tag it with its version (`v1.3.0` or `1.3.0`), attach the `.apk`, and don't mark it as a pre-release. The app only installs a build of itself with a higher version, and Android only one signed with the same key.
+
 ## Code layout
 
 ```
 src/
   main.ts            start-up, keys, screen wiring
   host.ts            talking to the Android wrapper (keys, closing, keeping the screen on)
+  updates.ts         Android: finding a newer release on GitHub
   api/               PeerTube REST API (types, client, endpoints, sign-in and account, notifications, comments, Sepia Search, following feed, instance directory, image URLs)
   cache/             bounded thumbnail cache
   nav/               spatial navigation for the remote, swiping on touch screens
@@ -165,7 +170,7 @@ src/
   unread.ts          the unread notifications count (the sidebar's badge)
   session.ts         the chosen instance
   settings.ts        user settings
-android/             the Android wrapper (Kotlin, Gradle): MainActivity.kt and HostBridge.kt
+android/             the Android wrapper (Kotlin, Gradle): MainActivity.kt, HostBridge.kt, Updater.kt
 ```
 
 The app is TypeScript in strict mode, without a UI framework (TVs have slow CPUs and little RAM). esbuild bundles it down to Chromium 53.

@@ -86,6 +86,8 @@ export interface Settings {
    * video's default track). Used for videos with several audio tracks.
    */
   audioLanguage: string;
+  /** Android only: look for a newer release on GitHub once a day, at start-up. */
+  updateCheck: boolean;
 }
 
 /** Default values for every setting. */
@@ -102,6 +104,7 @@ export const DEFAULTS: Readonly<Settings> = {
   seekPreview: true,
   hlsEngine: 'hlsjs',
   audioLanguage: '',
+  updateCheck: true,
 };
 
 let current: Settings = load();

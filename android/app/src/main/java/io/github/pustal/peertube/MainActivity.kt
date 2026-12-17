@@ -10,13 +10,16 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
+import java.lang.ref.WeakReference
 
 /**
  * The whole app: a full-screen WebView showing the web app that also runs
@@ -29,10 +32,17 @@ import androidx.webkit.WebViewAssetLoader
  * Keys: a WebView hands the D-pad and OK to the page by itself. Back, the
  * media keys and the colour keys it doesn't, so they are passed on here as
  * the webOS key codes the page understands (see src/host.ts).
+ *
+ * The screen turns with the device (see the manifest); the WebView just
+ * resizes and the page switches between its phone and TV layouts.
  */
 class MainActivity : ComponentActivity() {
 
     private lateinit var webView: WebView
+
+    /** Installs updates found on GitHub (see Updater.kt). */
+    lateinit var updater: Updater
+        private set
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,7 +73,21 @@ class MainActivity : ComponentActivity() {
             webViewClient = AppWebViewClient(assets)
             addJavascriptInterface(HostBridge(this@MainActivity), "AndroidHost")
         }
-        setContentView(webView)
+        updater = Updater(this)
+
+        // The page fills the screen, but stays clear of a camera cut-out
+        // (Android 15 and newer draw every app edge to edge).
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(BACKGROUND)
+            addView(webView, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(cutout.left, cutout.top, cutout.right, cutout.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(root)
+        running = WeakReference(this)
 
         // Back (the remote's button, the phone's gesture or button) goes to
         // the page, which goes back a screen or asks before closing.
@@ -107,7 +131,17 @@ class MainActivity : ComponentActivity() {
 
     /** Delivers a key to the page as a webOS key code (see src/host.ts). */
     fun sendKey(webOsCode: Int) {
-        webView.evaluateJavascript("window.peertubeHost && window.peertubeHost.key($webOsCode)", null)
+        sendToPage("window.peertubeHost.key($webOsCode)")
+    }
+
+    /**
+     * Runs a call into the page (from any thread), once the page has set up
+     * `window.peertubeHost`.
+     */
+    fun sendToPage(script: String) {
+        runOnUiThread {
+            if (!isDestroyed) webView.evaluateJavascript("window.peertubeHost && $script", null)
+        }
     }
 
     /** Keeps the screen on while a video plays (asked by the page). */
@@ -145,6 +179,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (current() === this) running = null
         webView.removeJavascriptInterface("AndroidHost")
         webView.destroy()
         super.onDestroy()
@@ -165,17 +200,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
+    companion object {
+        /** The running activity, for news from the package installer (weak: no leak). */
+        private var running: WeakReference<MainActivity>? = null
+
+        /** The running activity, if any (see InstallResultReceiver). */
+        fun current(): MainActivity? = running?.get()
+
         /** WebViewAssetLoader's default host. */
-        const val APP_HOST = "appassets.androidplatform.net"
-        const val START_URL = "https://$APP_HOST/assets/index.html"
+        private const val APP_HOST = "appassets.androidplatform.net"
+        private const val START_URL = "https://$APP_HOST/assets/index.html"
         /** --bg in src/styles/app.css. */
-        const val BACKGROUND = 0xFF16120F.toInt()
+        private const val BACKGROUND = 0xFF16120F.toInt()
         /** The webOS Back key code (src/util/keys.ts). */
-        const val WEBOS_BACK = 461
+        private const val WEBOS_BACK = 461
 
         /** Android key codes → the webOS key codes the page handles (src/util/keys.ts). */
-        val KEY_MAP: Map<Int, Int> = mapOf(
+        private val KEY_MAP: Map<Int, Int> = mapOf(
             KeyEvent.KEYCODE_MEDIA_PLAY to 415,
             KeyEvent.KEYCODE_MEDIA_PAUSE to 19,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to 179,

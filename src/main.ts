@@ -25,6 +25,7 @@ import { connectTo, onConnected, resume } from './session';
 import { messageOf } from './api/client';
 import { startUnreadTracking } from './unread';
 import { exitApp, listenToHost } from './host';
+import { autoCheckForUpdate } from './updates';
 import { initTouch } from './nav/touch';
 
 import { BrowseScreen } from './screens/browse';
@@ -196,5 +197,7 @@ async function start(): Promise<void> {
 
 // The badge on the sidebar's Notifications item.
 startUnreadTracking();
+// Android: a newer release on GitHub, once a day (see updates.ts).
+autoCheckForUpdate();
 
 start();

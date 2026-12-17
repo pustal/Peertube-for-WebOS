@@ -1,6 +1,6 @@
 {
   "name": "peertube-for-webos",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "An unofficial PeerTube client for LG webOS TVs, made for the remote and careful with the TV's limited storage.",
   "private": true,
   "type": "module",

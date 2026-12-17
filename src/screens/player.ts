@@ -65,6 +65,9 @@ const SEEK_CHECK_MS = 2500;
 const SEEK_TOLERANCE_S = 10;
 /** Seconds between the end of a queued video and the start of the next. */
 const NEXT_DELAY_MS = 4000;
+/** Two taps closer together than this are a double tap (seek). */
+const DOUBLE_TAP_MS = 300;
+
 /** Playback speeds offered. */
 const SPEEDS: readonly number[] = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -236,6 +239,7 @@ export class PlayerScreen extends Screen {
     });
     on('progress', () => this.drawBuffered());
     on('durationchange', () => this.drawTime(this.position()));
+    this.listenToPointer();
 
     this.onVisibility = () => {
       if (document.hidden) {
@@ -888,6 +892,82 @@ export class PlayerScreen extends Screen {
     this.hideTimer = window.setTimeout(() => {
       if (!this.player.paused && !this.el.classList.contains('failed')) this.hideControls();
     }, HIDE_CONTROLS_MS);
+  }
+
+  // -------------------------------------------------------------------------
+  // Touch and pointer (phones, tablets, the Magic Remote's pointer)
+  // -------------------------------------------------------------------------
+
+  /**
+   * - A tap on the picture shows the controls, or hides them while playing.
+   * - A double tap on the left or right third seeks back or forward (more
+   *   taps add up, as Left/Right do).
+   * - A tap on the seek bar jumps there; dragging along it scrubs, with the
+   *   preview frame, and jumps when the finger lifts.
+   * Taps on buttons are left to the focus engine (they select the button).
+   */
+  private listenToPointer(): void {
+    let lastTap = 0;
+    let lastSide = 0;
+    this.el.addEventListener('click', (e: MouseEvent) => {
+      if (this.destroyed || !(e.target instanceof Element)) return;
+      if (e.target.closest('.focusable')) return; // a control: the focus engine has it
+      const third = this.el.clientWidth / 3;
+      const side = e.clientX < third ? -1 : e.clientX > third * 2 ? 1 : 0;
+      const now = Date.now();
+      if (side !== 0 && side === lastSide && now - lastTap < DOUBLE_TAP_MS && !this.video.isLive) {
+        this.nudge(side > 0 ? 1 : -1);
+        lastTap = now; // a third tap adds another step
+        return;
+      }
+      lastTap = now;
+      lastSide = side;
+      if (this.controlsVisible() && !this.player.paused) this.hideControls();
+      else this.showControls();
+    });
+
+    const bar = this.progress;
+    /** The position under a point of the seek bar, in seconds. */
+    const timeAt = (clientX: number): number => {
+      const track = bar.getBoundingClientRect();
+      const fraction = Math.max(0, Math.min(1, (clientX - track.left) / (track.width || 1)));
+      return fraction * this.totalDuration();
+    };
+    // A click (mouse, Magic Remote, or a tap that didn't move) jumps; it
+    // doesn't reach the focus engine, where OK on the bar means play/pause.
+    bar.addEventListener('click', (e: MouseEvent) => {
+      e.stopPropagation();
+      this.scheduleHide();
+      this.seekTo(timeAt(e.clientX));
+    });
+    let dragging = false;
+    bar.addEventListener('touchstart', (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      dragging = true;
+      window.clearTimeout(this.hideTimer);
+      window.clearTimeout(this.seekTimer);
+      this.seekTarget = timeAt(e.touches[0].clientX);
+      this.el.classList.add('seeking');
+      this.drawSeek(this.seekTarget);
+    }, { passive: true });
+    bar.addEventListener('touchmove', (e: TouchEvent) => {
+      if (!dragging || e.touches.length !== 1) return;
+      e.preventDefault(); // the page must not scroll under the finger
+      this.seekTarget = timeAt(e.touches[0].clientX);
+      this.drawSeek(this.seekTarget);
+    }, { passive: false });
+    const end = (): void => {
+      if (!dragging) return;
+      dragging = false;
+      this.commitSeek();
+      this.scheduleHide();
+    };
+    bar.addEventListener('touchend', end);
+    bar.addEventListener('touchcancel', () => {
+      dragging = false;
+      this.seekTarget = null;
+      this.el.classList.remove('seeking');
+    });
   }
 
   // -------------------------------------------------------------------------

@@ -6,11 +6,15 @@
  * page in a WebView and talks to it through two objects:
  *
  * - `window.AndroidHost`, which it adds (a Java interface): closing the app,
- *   keeping the screen on while a video plays, and opening links.
+ *   keeping the screen on while a video plays, opening links, and
+ *   installing an update (see updates.ts).
  * - `window.peertubeHost`, which this module adds: the wrapper hands it the
  *   remote's keys that a WebView doesn't pass to pages (Back, the media and
- *   colour keys), as the webOS key codes the rest of the app understands.
+ *   colour keys), as the webOS key codes the rest of the app understands,
+ *   and news of an update being downloaded.
  */
+import { updateCallbacks } from './updates';
+
 
 /** What the Android wrapper offers (see android/.../MainActivity.kt). */
 interface AndroidHostBridge {
@@ -20,6 +24,12 @@ interface AndroidHostBridge {
   keepScreenOn(on: boolean): void;
   /** Opens a web page in the device's browser. */
   openUrl(url: string): void;
+  /**
+   * Downloads an APK and opens Android's installer with it. Progress and
+   * failures come back through {@link PageApi}.
+   * @param version  the version the release says it is, checked against the APK
+   */
+  installUpdate(apkUrl: string, version: string): void;
 }
 
 /** What this page offers the wrapper. */
@@ -29,6 +39,12 @@ interface PageApi {
    * @param keyCode  a webOS key code (see util/keys.ts)
    */
   key(keyCode: number): void;
+  /** Update download progress, 0…1. */
+  updateProgress(fraction: number): void;
+  /** The update is downloaded and handed to Android's installer. */
+  updateReady(): void;
+  /** The update couldn't be downloaded or installed. */
+  updateFailed(message: string): void;
 }
 
 declare global {
@@ -81,5 +97,8 @@ export function listenToHost(): void {
       Object.defineProperty(e, 'which', { get: () => keyCode });
       document.dispatchEvent(e);
     },
+    updateProgress: (fraction: number) => updateCallbacks.progress(fraction),
+    updateReady: () => updateCallbacks.ready(),
+    updateFailed: (message: string) => updateCallbacks.failed(message),
   };
 }

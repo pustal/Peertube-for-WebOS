@@ -7,6 +7,8 @@ import { h } from '../util/dom';
 import {
   chooseOption, confirmDialog, toast, type Option,
 } from '../ui/overlay';
+import { isAndroidHost } from '../host';
+import { checkForUpdate } from '../updates';
 import { showLink } from '../ui/linkDialog';
 import {
   CACHE_BUDGETS_MB, LANGUAGES, QUALITY_CHOICES, getSettings, updateSettings, type Settings,
@@ -201,6 +203,14 @@ export class SettingsScreen extends Screen {
           valueEl.textContent = countChannels(0);
           toast('Unfollowed every channel');
         }, 'Kept on this TV. OK unfollows them all.'),
+
+        // Android: updates come from GitHub (webOS has the Homebrew Channel).
+        isAndroidHost() ? h('h2', { class: 'settings-heading' }, 'Updates') : null,
+        isAndroidHost() ? this.line('Check for updates', () => `Version ${__APP_VERSION__}`, () => {
+          checkForUpdate(true);
+        }, 'Looks for a newer release on GitHub, and installs it if you want.') : null,
+        isAndroidHost() ? this.choice('Check when the app starts', 'updateCheck', onOff,
+          'Once a day at most. Only a new version is shown.') : null,
 
         h('h2', { class: 'settings-heading' }, 'About'),
         h('p', { class: 'about-text' }, `PeerTube for webOS ${__APP_VERSION__}. An unofficial client for PeerTube, not affiliated with Framasoft or the PeerTube project.`),

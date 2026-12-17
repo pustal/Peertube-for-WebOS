@@ -6,6 +6,8 @@
  * Up and Down then carry it through the list (Channel Up/Down jump five
  * places), OK puts it down there and Back puts it back where it was. Each
  * move is one request to the instance, sent when the video is put down.
+ * On a touch screen: tap a video to pick it up, tap its arrows to move it,
+ * and tap it again to put it down.
  *
  * "Watch later" can't be renamed, made public or deleted (PeerTube doesn't
  * allow it), so only its videos can be reordered or removed.
@@ -92,8 +94,12 @@ export class PlaylistEditScreen extends Screen {
       h('div', { class: 'button ghost focusable', onSelect: () => this.changePrivacy() }, [icon('eye'), 'Who can see it']),
       h('div', { class: 'button ghost danger focusable', onSelect: () => this.remove() }, [icon('trash'), 'Delete playlist']),
     ]));
-    this.el.appendChild(h('p', { class: 'edit-help' },
-      'OK on a video picks it up. Up and Down move it (Channel Up and Down move it five places), OK puts it down, Back puts it back.'));
+    this.el.appendChild(h('p', { class: 'edit-help' }, [
+      h('span', { class: 'only-remote' },
+        'OK on a video picks it up. Up and Down move it (Channel Up and Down move it five places), OK puts it down, Back puts it back.'),
+      h('span', { class: 'only-touch' },
+        'Tap a video to pick it up, tap its arrows to move it, and tap it again to put it down. Back puts it back.'),
+    ]));
     this.el.appendChild(this.list);
     this.drawFacts();
   }
@@ -188,7 +194,7 @@ export class PlaylistEditScreen extends Screen {
         h('span', { class: 'edit-title' }, v ? v.name : 'Unavailable video'),
         h('span', { class: 'edit-sub' }, v ? `${actorName(v.channel)} · ${v.isLive ? 'Live' : formatDuration(v.duration)}` : 'Removed or made private by its owner'),
       ]),
-      h('span', { class: 'edit-carry-hint' }, [icon('up'), icon('down')]),
+      h('span', { class: 'edit-carry-hint' }, [this.arrow('up', -1), this.arrow('down', 1)]),
     ]);
     const removeButton = h('div', { class: 'button ghost edit-remove focusable', onSelect: () => this.removeEntry(row) }, [icon('trash'), 'Remove']);
     const el = h('div', { class: 'edit-row nav-group', 'data-no-memory': true }, [handle, removeButton]);
@@ -206,7 +212,25 @@ export class PlaylistEditScreen extends Screen {
     });
   }
 
+  /**
+   * One of the arrows shown on the carried video: tapping it moves the video
+   * (with a remote they are only a hint; Up and Down do the moving).
+   */
+  private arrow(name: 'up' | 'down', step: -1 | 1): HTMLElement {
+    const el = icon(name);
+    el.addEventListener('click', (e: MouseEvent) => {
+      e.stopPropagation(); // not a tap on the row, which would put it down
+      if (this.carried) this.carry(step);
+    });
+    return el;
+  }
+
+  /** OK (or a tap) on a video: picks it up, or puts the carried one down. */
   private pickUp(row: Row): void {
+    if (this.carried) {
+      if (this.carried.row === row) this.drop();
+      return;
+    }
     if (this.busy || this.rows.length < 2) return;
     this.carried = { row, from: this.rows.indexOf(row) };
     row.el.classList.add('carried');
