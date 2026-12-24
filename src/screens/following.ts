@@ -4,9 +4,13 @@
  * Signed in: the account's subscriptions, its playlists (with "Watch
  * later") and the newest videos of its subscriptions, page by page.
  *
- * Signed out (or as well, when channels were followed on the TV before
- * signing in): the channels followed on this TV and their newest videos,
- * merged into one feed (see api/feed.ts).
+ * Channels followed on the device (without an account, see following.ts)
+ * belong to the device, not to an instance or an account: they are shown
+ * whether or not the current instance is signed in to, with their newest
+ * videos merged into one feed (see api/feed.ts). Signing in somewhere never
+ * removes them; "Also subscribe with your account" copies them to the
+ * account and keeps them on the device, so instances that aren't signed in
+ * still show them.
  */
 import { Screen } from '../ui/router';
 import { clear, h, icon } from '../util/dom';
@@ -25,7 +29,8 @@ import {
 import { isSignedIn, signedInAs } from '../api/auth';
 import { channelHandle } from '../api/peertube';
 import type { Video, VideoChannel, VideoPlaylist } from '../api/types';
-import { asActor, followedChannels, unfollow } from '../following';
+import { asActor, followedChannels } from '../following';
+import { deviceNoun } from '../host';
 
 export class FollowingScreen extends Screen {
   /** The playlists change count when "Your playlists" was drawn. */
@@ -71,7 +76,6 @@ export class FollowingScreen extends Screen {
       render: (p) => playlistCard(p),
       load: () => myPlaylists({ start: 0, count: 50 }).then((r) => r.data),
     }).el);
-    this.mountLocalImport();
     this.el.appendChild(h('h2', { class: 'row-title' }, 'Latest videos'));
     const grid = new Grid<Video>({
       kind: 'video',
@@ -81,34 +85,42 @@ export class FollowingScreen extends Screen {
       autofocus: false,
     });
     this.el.appendChild(grid.el);
+    this.mountDeviceFollows();
   }
 
   /**
-   * Channels followed on the TV before signing in: listed with a button
-   * that subscribes the account to all of them (and then forgets them on
-   * the TV).
+   * Signed in: the channels followed on the device too, with their newest
+   * videos and a button that also subscribes the account to them.
    */
-  private mountLocalImport(): void {
+  private mountDeviceFollows(): void {
     const channels = followedChannels();
     if (!channels.length) return;
-    const button = h('div', { class: 'button ghost focusable', onSelect: () => this.importLocal() }, [
-      icon('plus'), `Subscribe to these ${channels.length} with your account`,
-    ]);
+    const where = `this ${deviceNoun()}`;
     this.el.appendChild(createRow<VideoChannel>({
-      title: 'Followed on this TV',
+      title: `Followed on ${where}`,
       kind: 'channel',
       render: (c) => channelCard(c),
       items: channels.map((f): VideoChannel => Object.assign(asActor(f), { followersCount: -1 })),
     }).el);
-    this.el.appendChild(h('div', { class: 'toolbar nav-group' }, button));
+    this.el.appendChild(h('div', { class: 'toolbar nav-group' }, h('div', {
+      class: 'button ghost focusable', onSelect: () => this.alsoSubscribe(),
+    }, [icon('plus'), `Also subscribe to these ${channels.length} with your account`])));
+    this.el.appendChild(h('h2', { class: 'row-title' }, `Latest from channels followed on ${where}`));
+    const feed = h('div', { class: 'grid grid-video nav-group' });
+    this.el.appendChild(feed);
+    this.loadFeed(feed, false);
   }
 
-  /** Subscribes the account to every channel followed on the TV. */
-  private async importLocal(): Promise<void> {
+  /**
+   * Subscribes the account to every channel followed on the device. They
+   * stay followed on the device as well, for instances not signed in to.
+   */
+  private async alsoSubscribe(): Promise<void> {
     const channels = followedChannels().slice();
     const ok = await confirmDialog({
       title: 'Subscribe with your account?',
-      message: `Your account subscribes to the ${channels.length} channels followed on this TV, and the TV's list is cleared.`,
+      message: `Your account subscribes to the ${channels.length} channels followed on this ${deviceNoun()}. `
+        + `They stay followed on the ${deviceNoun()} too (Settings → Followed channels can clear that list).`,
       confirm: 'Subscribe',
     });
     if (!ok) return;
@@ -116,12 +128,11 @@ export class FollowingScreen extends Screen {
     for (const c of channels) {
       try {
         await subscribe(channelHandle(c)); // eslint-disable-line no-await-in-loop
-        unfollow(c);
       } catch (e) {
         failed += 1;
       }
     }
-    toast(failed ? `${channels.length - failed} subscribed; ${failed} couldn't be (they stay followed on the TV).` : 'Subscribed to all of them');
+    toast(failed ? `${channels.length - failed} subscribed; ${failed} couldn't be.` : 'Subscribed to all of them');
     if (this.router && this.isTop()) this.router.replaceTop(new FollowingScreen());
   }
 
@@ -130,7 +141,7 @@ export class FollowingScreen extends Screen {
     const channels = followedChannels();
     if (!channels.length) {
       this.el.appendChild(h('div', { class: 'grid-empty' },
-        'You don’t follow any channel yet. Open a channel and press Follow: its new videos will show up here and on Home. Followed channels are kept on this TV; sign in (Settings) to use your account’s subscriptions instead.'));
+        `You don’t follow any channel yet. Open a channel and press Follow: its new videos will show up here and on Home. Followed channels are kept on this ${deviceNoun()}, for every instance; sign in (Settings) to use your account’s subscriptions as well.`));
       return;
     }
     // Channel cards: a followed channel has no follower count of its own.
@@ -141,11 +152,14 @@ export class FollowingScreen extends Screen {
     this.el.appendChild(h('h2', { class: 'row-title' }, 'Latest videos'));
     const feed = h('div', { class: 'grid grid-video nav-group' });
     this.el.appendChild(feed);
-    this.loadFeed(feed);
+    this.loadFeed(feed, true);
   }
 
-  /** Loads the merged feed of the TV's followed channels into a grid. */
-  private async loadFeed(feed: HTMLElement): Promise<void> {
+  /**
+   * Loads the merged feed of the device's followed channels into a grid.
+   * @param autofocus  highlight its first video (when it is the main content)
+   */
+  private async loadFeed(feed: HTMLElement, autofocus: boolean): Promise<void> {
     feed.appendChild(h('div', { class: 'grid-empty' }, 'Loading the latest videos…'));
     const actionsBefore = userActions();
     try {
@@ -157,7 +171,7 @@ export class FollowingScreen extends Screen {
         return;
       }
       for (const v of videos) feed.appendChild(videoCard(v));
-      if (this.isTop() && userActions() === actionsBefore) focusFirst(feed);
+      if (autofocus && this.isTop() && userActions() === actionsBefore) focusFirst(feed);
     } catch (err: unknown) {
       if (this.destroyed) return;
       clear(feed);

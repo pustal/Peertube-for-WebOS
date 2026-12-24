@@ -26,6 +26,7 @@ import { messageOf } from './api/client';
 import { startUnreadTracking } from './unread';
 import { exitApp, listenToHost } from './host';
 import { autoCheckForUpdate } from './updates';
+import { startLinks } from './links';
 import { initTouch } from './nav/touch';
 
 import { BrowseScreen } from './screens/browse';
@@ -200,4 +201,6 @@ startUnreadTracking();
 // Android: a newer release on GitHub, once a day (see updates.ts).
 autoCheckForUpdate();
 
-start();
+// Android: links that open the app ("Open in the app" on PeerTube sites,
+// shared links), once the first screen is up (see links.ts).
+start().then(() => startLinks());

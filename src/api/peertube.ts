@@ -380,6 +380,16 @@ export async function channelPlaylists(actor: { name: string; host: string }, pa
 }
 
 /**
+ * One playlist, by its id, short id or UUID.
+ * @param base  the instance to ask (default: the current one); image paths
+ *   of another instance's answer are made absolute
+ */
+export async function getPlaylist(id: string, base?: string): Promise<VideoPlaylist> {
+  const b = base || instanceUrl();
+  return rebasePlaylist(await getJson<VideoPlaylist>(api(`/video-playlists/${encodeURIComponent(id)}`, b)), b);
+}
+
+/**
  * The videos of a playlist, in order. Entries whose video was removed or is
  * private are left out (they still count in `total`).
  * @param base  the instance to ask (default: the current one; on "not found"

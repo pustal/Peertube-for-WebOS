@@ -52,6 +52,10 @@ interface AndroidHostBridge {
   mediaState(playing: boolean, position: number, duration: number, rate: number): void;
   /** The player closed: the notification goes (unless another video follows at once). */
   mediaStop(): void;
+  /** The link the app was opened with ("" if none), once. */
+  pendingLink(): string;
+  /** True on Android TV / Google TV / Fire TV (a remote, no touch screen). */
+  isTv(): boolean;
 }
 
 /** What the media notification shows about the video playing. */
@@ -94,6 +98,8 @@ interface PageApi {
    * @param value  seconds, for "seek"
    */
   media(command: MediaCommand, value: number): void;
+  /** A PeerTube link given to the app while it runs (see links.ts). */
+  openLink(url: string): void;
 }
 
 declare global {
@@ -106,6 +112,27 @@ declare global {
 /** True inside the Android wrapper. */
 export function isAndroidHost(): boolean {
   return !!window.AndroidHost;
+}
+
+/** True on a TV: webOS, or the Android wrapper on Android TV. */
+export function isTv(): boolean {
+  return !window.AndroidHost || window.AndroidHost.isTv();
+}
+
+/** What to call the device in texts: "TV" on a TV, "device" on a phone or tablet. */
+export function deviceNoun(): string {
+  return isTv() ? 'TV' : 'device';
+}
+
+/**
+ * Android TV: always the TV layout. Many TVs report a 960×540 screen to apps
+ * (1080p at double density), which would otherwise get the phone layout
+ * (see app.css); laying the page out 1920 wide, as on webOS, and letting the
+ * WebView scale it to the screen gives the same picture as on webOS.
+ */
+function useTvLayout(): void {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (meta) meta.content = 'width=1920, user-scalable=no';
 }
 
 /** Closes the app (on webOS, and in the Android wrapper). */
@@ -182,6 +209,19 @@ export function onMediaCommand(fn: (command: MediaCommand, value: number) => voi
   };
 }
 
+/** Opens links from the host (see links.ts), once it has registered. */
+let linkHandler: ((url: string) => void) | null = null;
+
+/** Sets who opens links given to the app (links.ts). */
+export function onOpenLink(fn: (url: string) => void): void {
+  linkHandler = fn;
+}
+
+/** The link the app was opened with, if any ('' otherwise). Asked once at start-up. */
+export function takePendingLink(): string {
+  return window.AndroidHost ? window.AndroidHost.pendingLink() : '';
+}
+
 /** Listeners for {@link onPipChange}. */
 const pipListeners: Array<(inPip: boolean) => void> = [];
 
@@ -202,6 +242,7 @@ export function onPipChange(fn: (inPip: boolean) => void): () => void {
  * document, with its keyCode set, so the usual key handling runs.
  */
 export function listenToHost(): void {
+  if (window.AndroidHost && window.AndroidHost.isTv()) useTvLayout();
   window.peertubeHost = {
     key(keyCode: number): void {
       const e = document.createEvent('KeyboardEvent');
@@ -214,6 +255,9 @@ export function listenToHost(): void {
     updateProgress: (fraction: number) => updateCallbacks.progress(fraction),
     updateReady: () => updateCallbacks.ready(),
     updateFailed: (message: string) => updateCallbacks.failed(message),
+    openLink: (url: string) => {
+      if (linkHandler) linkHandler(url);
+    },
     media: (command: MediaCommand, value: number) => {
       if (mediaHandler) mediaHandler(command, value);
     },

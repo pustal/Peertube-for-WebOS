@@ -42,6 +42,14 @@ class HostBridge(private val activity: MainActivity) {
         activity.runOnUiThread { activity.media.stop() }
     }
 
+    /** True on a TV: the page keeps its TV layout whatever the screen size (see src/host.ts). */
+    @JavascriptInterface
+    fun isTv(): Boolean = activity.isTv()
+
+    /** The link that opened the app (once), or "" (asked by the page at start-up). */
+    @JavascriptInterface
+    fun pendingLink(): String = activity.takePendingLink()
+
     /** Whether picture-in-picture is available (asked once by the player). */
     @JavascriptInterface
     fun canPip(): Boolean = activity.pip.supported

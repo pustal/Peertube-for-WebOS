@@ -93,8 +93,12 @@ class MediaNotifier(private val activity: MainActivity) {
     /** A video is open in the player. */
     val active: Boolean get() = info != null
 
-    /** The video plays on when the app is left ("Keep playing in the background"). */
-    fun playsInBackground(): Boolean = info?.background == true && playing
+    /**
+     * A video is open and "Keep playing in the background" is on: the page
+     * must keep running when the app is left or the screen locks, so the
+     * sound goes on and the lock screen's buttons still work.
+     */
+    fun keepsRunning(): Boolean = info?.background == true
 
     /** The player opened a video (JSON from the page). */
     fun start(json: String) {

@@ -2149,7 +2149,9 @@ body.touch .progress {
     height: 0.25rem;
     border-radius: 0 0 0.25rem 0.25rem;
   }
-  .nav-item.focused {
+  /* On touch the last tapped item isn't highlighted (a remote or keyboard
+     keeps the full highlight, see the TV styles). */
+  body.touch .nav-item.focused {
     background: transparent;
     color: var(--text);
   }
@@ -2189,8 +2191,8 @@ body.touch .progress {
   }
 
   /* Cards: no zoom on the one last touched. */
-  .card.focused,
-  .card-channel.focused {
+  body.touch .card.focused,
+  body.touch .card-channel.focused {
     transform: none;
   }
   .row {
@@ -2448,7 +2450,7 @@ body.touch .progress {
   .ctrl-label {
     font-size: 0.95rem;
   }
-  .ctrl.focused {
+  body.touch .ctrl.focused {
     background: transparent;
     color: var(--text);
   }

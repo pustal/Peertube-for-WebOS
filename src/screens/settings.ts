@@ -7,7 +7,7 @@ import { h } from '../util/dom';
 import {
   chooseOption, confirmDialog, toast, type Option,
 } from '../ui/overlay';
-import { isAndroidHost } from '../host';
+import { deviceNoun, isAndroidHost } from '../host';
 import { checkForUpdate } from '../updates';
 import { showLink } from '../ui/linkDialog';
 import {
@@ -100,7 +100,7 @@ export class SettingsScreen extends Screen {
     const history = this.line('Clear watch history', () => countText(historySize()), async (valueEl) => {
       const ok = await confirmDialog({
         title: 'Clear watch history?',
-        message: 'Resume points and “Continue watching” are removed from this TV.',
+        message: `Resume points and “Continue watching” are removed from this ${deviceNoun()}.`,
         confirm: 'Clear',
         safe: true,
       });
@@ -132,7 +132,7 @@ export class SettingsScreen extends Screen {
           ? this.line('Sign out', () => signedInAs(), async () => {
             const ok = await confirmDialog({
               title: 'Sign out?',
-              message: `You will be signed out of ${instanceUrl().replace(/^https?:\/\//, '')} on this TV.`,
+              message: `You will be signed out of ${instanceUrl().replace(/^https?:\/\//, '')} on this ${deviceNoun()}.`,
               confirm: 'Sign out',
               safe: true,
             });
@@ -168,7 +168,7 @@ export class SettingsScreen extends Screen {
         this.choice('Skip back', 'skipBack', [5, 10, 15, 30].map((n) => ({ label: `${n} seconds`, value: n }))),
         this.choice('Skip forward', 'skipForward', [10, 15, 30, 60].map((n) => ({ label: `${n} seconds`, value: n }))),
         this.choice('Remember where I stopped', 'rememberProgress', onOff,
-          'Kept on this TV, for Resume and “Continue watching”. When signed in, your account’s position (from any device) is used too.'),
+          `Kept on this ${deviceNoun()}, for Resume and “Continue watching”. When signed in, your account’s position (from any device) is used too.`),
         // Android only (a TV has nowhere to go "in the background").
         ...(isAndroidHost() ? [this.choice('Keep playing in the background', 'backgroundPlay', onOff,
           'The sound goes on when you leave the app or lock the screen; pause or skip from the notification. When off, leaving pauses the video.')] : []),
@@ -197,7 +197,7 @@ export class SettingsScreen extends Screen {
           }
           const ok = await confirmDialog({
             title: 'Unfollow every channel?',
-            message: 'The channels you follow on this TV are removed. You can follow them again from their pages.',
+            message: `The channels you follow on this ${deviceNoun()} are removed. You can follow them again from their pages.`,
             confirm: 'Unfollow all',
             safe: true,
           });
@@ -205,7 +205,7 @@ export class SettingsScreen extends Screen {
           for (const c of followedChannels().slice()) unfollow(c);
           valueEl.textContent = countChannels(0);
           toast('Unfollowed every channel');
-        }, 'Kept on this TV. OK unfollows them all.'),
+        }, `Kept on this ${deviceNoun()}. OK unfollows them all.`),
 
         // Android: updates come from GitHub (webOS has the Homebrew Channel).
         isAndroidHost() ? h('h2', { class: 'settings-heading' }, 'Updates') : null,
@@ -270,7 +270,7 @@ export class SettingsScreen extends Screen {
     } else if (action === 'remove') {
       const ok = await confirmDialog({
         title: `Remove ${inst.name}?`,
-        message: 'Its tab goes away and you are signed out of it on this TV. Its watch history on the TV is kept, should you add it again.',
+        message: `Its tab goes away and you are signed out of it on this ${deviceNoun()}. Its watch history on the ${deviceNoun()} is kept, should you add it again.`,
         confirm: 'Remove',
         safe: true,
       });

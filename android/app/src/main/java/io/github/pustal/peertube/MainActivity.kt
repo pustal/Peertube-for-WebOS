@@ -112,6 +112,10 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() = sendKey(WEBOS_BACK)
         })
 
+        // A PeerTube link that opened the app: the page asks for it once it
+        // has started (HostBridge.pendingLink).
+        if (savedInstanceState == null) pendingLink = linkFrom(intent)
+
         if (savedInstanceState == null) webView.loadUrl(START_URL)
         else webView.restoreState(savedInstanceState)
         webView.requestFocus()
@@ -146,6 +150,38 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    /** A link to open, waiting for the page to start (see [takePendingLink]). */
+    private var pendingLink: String? = null
+
+    /** The link the app was opened with, once (asked by the page at start-up). */
+    fun takePendingLink(): String {
+        val link = pendingLink ?: ""
+        pendingLink = null
+        return link
+    }
+
+    /** A link while the app runs (it is single-task): the page opens it now. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val link = linkFrom(intent) ?: return
+        sendToPage("window.peertubeHost.openLink(${Updater.jsString(link)})")
+    }
+
+    /**
+     * The link in an intent: a `peertube://` deep link ("Open in the app" on
+     * PeerTube's site), a link to a PeerTube page, or the first link in text
+     * shared to the app.
+     */
+    private fun linkFrom(intent: Intent?): String? {
+        if (intent == null) return null
+        val text = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.dataString
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        } ?: return null
+        return LINK_IN_TEXT.find(text)?.value
+    }
+
     /** Delivers a key to the page as a webOS key code (see src/host.ts). */
     fun sendKey(webOsCode: Int) {
         sendToPage("window.peertubeHost.key($webOsCode)")
@@ -171,12 +207,18 @@ class MainActivity : ComponentActivity() {
         pip.update(playing, width, height)
     }
 
-    /** True on phones and tablets; TVs have no share sheet (the page shows a QR code). */
-    fun canShare(): Boolean {
+    /**
+     * True on Android TV, Google TV and Fire TV. The page then always uses
+     * its TV layout, and offers a QR code instead of a share sheet.
+     */
+    fun isTv(): Boolean {
         val uiMode = getSystemService(UI_MODE_SERVICE) as UiModeManager
-        if (uiMode.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) return false
-        return shareIntent("", "").resolveActivity(packageManager) != null
+        return uiMode.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     }
+
+    /** True on phones and tablets; TVs have no share sheet (the page shows a QR code). */
+    fun canShare(): Boolean =
+        !isTv() && shareIntent("", "").resolveActivity(packageManager) != null
 
     /** Opens Android's share sheet with a link. */
     fun share(title: String, url: String) {
@@ -223,12 +265,14 @@ class MainActivity : ComponentActivity() {
     }
 
     // The page learns it is hidden from these (it pauses the video and saves
-    // where it stopped, as on webOS). In picture-in-picture the app is
-    // "paused" but still on screen, so the video plays on until the small
-    // window is closed (onStop). With "Keep playing in the background" a
-    // playing video goes on after onStop too, held by the notification.
+    // where it stopped, as on webOS). WebView.onPause() also stops its media,
+    // so it is skipped while the video must go on:
+    // - in picture-in-picture the app is "paused" but still on screen, until
+    //   the small window is closed (onStop);
+    // - with "Keep playing in the background", leaving the app or locking
+    //   the screen (which pauses the app first) keeps the page running.
     override fun onPause() {
-        if (!inPip()) webView.onPause()
+        if (!inPip() && !media.keepsRunning()) webView.onPause()
         super.onPause()
     }
 
@@ -245,7 +289,7 @@ class MainActivity : ComponentActivity() {
                 media.command("pause")
                 webView.onPause()
             }
-            media.playsInBackground() -> Unit // keeps playing; the notification controls it
+            media.keepsRunning() -> Unit // goes on; the notification and lock screen control it
             else -> {
                 webView.onPause()
                 media.hide()
@@ -294,6 +338,9 @@ class MainActivity : ComponentActivity() {
 
         /** The running activity, if any (see InstallResultReceiver). */
         fun current(): MainActivity? = running?.get()
+
+        /** A link in shared text (the first one). */
+        private val LINK_IN_TEXT = Regex("(?:https?|peertube)://\\S+")
 
         /** WebViewAssetLoader's default host. */
         private const val APP_HOST = "appassets.androidplatform.net"

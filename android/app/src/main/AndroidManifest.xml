@@ -62,6 +62,44 @@
                 <!-- Android TV and Google TV launchers -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+
+            <!--
+              "Open in the app" on a PeerTube site: peertube://joinpeertube.org/
+              video/<id>?host=<instance>, /video-channel/<name>?host=…, or
+              /?host=… for the instance itself (see src/links.ts).
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="peertube" />
+            </intent-filter>
+
+            <!--
+              Links to PeerTube pages on any instance (videos, channels,
+              playlists). Android doesn't open them in the app by itself, but
+              offers it under "Open with" / "Open supported links" (no
+              autoVerify: the app can't prove it owns every instance's domain).
+            -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="*" />
+                <data android:pathPrefix="/w/" />
+                <data android:pathPrefix="/videos/watch/" />
+                <data android:pathPrefix="/c/" />
+                <data android:pathPrefix="/video-channels/" />
+                <data android:pathPrefix="/video-playlists/" />
+            </intent-filter>
+
+            <!-- A link shared to PeerTube from another app (Share → PeerTube). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <!-- Holds the media notification while a video is open (MediaNotifier.kt). -->
